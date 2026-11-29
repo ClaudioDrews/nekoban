@@ -1,0 +1,14 @@
+# Dependências
+node_modules/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+
+# Diversos
+*.log
+.env

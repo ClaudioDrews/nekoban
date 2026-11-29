@@ -1,0 +1,19 @@
+{
+  "name": "nekoban",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mais um Sokoban para celular, com o gato Neko e alguns recursos de IA.",
+  "author": "Claudio Drews <21au6i06R3w55891@proton.me>",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/build-offline.mjs",
+    "build:web": "vite build",
+    "build:offline": "node scripts/build-offline.mjs",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

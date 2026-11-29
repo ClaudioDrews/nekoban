@@ -1,0 +1,1247 @@
+/**
+ * Game screen: input (d-pad, swipe, tap, keyboard), HUD, hints, solution
+ * playback, duel mode and session recording.
+ */
+import { LlmPlayer, SolverPlayer } from "../ai/players.js";
+import { DOWN, DX, DY, LEFT, RIGHT, UP } from "../core/directions.js";
+import { el, on } from "../dom.js";
+import { Board } from "../game/board.js";
+import { playSound, unlockAudio } from "../game/sound.js";
+import { icon } from "../icons.js";
+import { hasNextLevel, nextLevelParams } from "../levels/sequence.js";
+import { parseLevel } from "../levels/xsb.js";
+import { bumpCharacter } from "../render/character.js";
+import { Renderer } from "../render/renderer.js";
+import { showLevelInfo } from "./level-info.js";
+import { getSolver } from "../solver/client.js";
+import { findHintPush } from "../solver/hint.js";
+import { recordSession } from "../storage.js";
+import { getTheme, loadCharacterSheet, loadThemeImage } from "../themes.js";
+import { showModal, toast } from "../ui.js";
+import { markSolved } from "./levels.js";
+import { themesScreen } from "./themes.js";
+
+const DIR_BY_KEY = {
+  up: UP,
+  right: RIGHT,
+  down: DOWN,
+  left: LEFT,
+};
+
+const DIR_VECTORS = [
+  {
+    dx: 0,
+    dy: -1,
+  },
+  {
+    dx: 1,
+    dy: 0,
+  },
+  {
+    dx: 0,
+    dy: 1,
+  },
+  {
+    dx: -1,
+    dy: 0,
+  },
+];
+
+function hashString(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** Bumped by every direct input; an auto-walk stops as soon as it changes. */
+let inputSeq = 0;
+
+export function gameScreen(ctx, params) {
+  const root = el("div", {
+    class: "game",
+  });
+  let board;
+  try {
+    board = new Board(
+      parseLevel(
+        params.levelName,
+        params.xsb.split(`
+`),
+      ),
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Fase inválida";
+    return {
+      el: el(
+        "div",
+        {
+          class: "scroll",
+        },
+        el(
+          "div",
+          {
+            class: "card",
+          },
+          el("h2", {
+            text: "Fase inválida",
+          }),
+          el("p", {
+            text: message,
+          }),
+        ),
+      ),
+    };
+  }
+  const theme = getTheme(ctx.settings.themeId);
+  const assets = loadThemeImage(theme)
+    .catch(() => null)
+    .then(async (image) => ({
+      image,
+      character: image ? await loadCharacterSheet(theme).catch(() => null) : null,
+    }));
+  const stage = el("div", {
+    class: "game-stage",
+  });
+  const hud = el("div", {
+    class: "game-hud",
+  });
+  const movesPill = el("span", {
+    class: "hud-pill",
+    text: "0 mov",
+  });
+  const pushesPill = el("span", {
+    class: "hud-pill",
+    text: "0 empurra",
+  });
+  const timePill = el("span", {
+    class: "hud-pill",
+    text: "0:00",
+  });
+  hud.append(movesPill, pushesPill, timePill);
+  const canvas = el("canvas");
+  const renderer = new Renderer(canvas);
+  let aiCanvas = null;
+  let aiRenderer = null;
+  let aiBoard = null;
+  let aiHud = null;
+  if (params.mode === "ai") {
+    aiCanvas = el("canvas");
+    aiRenderer = new Renderer(aiCanvas);
+    aiBoard = board.clone();
+    aiHud = el(
+      "div",
+      {
+        class: "hud-ai",
+      },
+      el("span", {
+        class: "hud-pill ai",
+        text: "IA",
+      }),
+      el("span", {
+        class: "hud-pill ai",
+        text: "0 mov",
+      }),
+    );
+    stage.append(
+      canvas,
+      aiCanvas,
+      el("div", {
+        class: "split-divider",
+      }),
+      aiHud,
+    );
+  } else {
+    stage.append(canvas);
+  }
+  stage.append(hud);
+  const bar = el("div", {
+    class: "game-bar",
+  });
+  const controls = el("div", {
+    class: "controls",
+  });
+  root.append(stage, bar, controls);
+  let aiPlayer = null;
+  let aiTimer = 0;
+  let aiThinking = false;
+  let startedAt = Date.now();
+  let finished = false;
+  let solving = false;
+  let replayQueue = null;
+  let replayTimer = 0;
+  let destroyed = false;
+  let session = null;
+  let hintsUsed = 0;
+  let solverAssisted = false;
+  let sessionSaved = false;
+  const updateClock = () => {
+    if (finished) {
+      return;
+    }
+    const secs = Math.floor((Date.now() - startedAt) / 1000);
+    timePill.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  };
+  const clockInterval = window.setInterval(updateClock, 500);
+  const startedPerf = performance.now();
+  let undos = 0;
+  const updateHud = () => {
+    movesPill.textContent = `${board.moves} mov`;
+    pushesPill.textContent = `${board.pushes} empurrões`;
+  };
+  const tryMove = (dir) => {
+    if (finished || solving) {
+      return false;
+    }
+    const prevPlayer = board.player;
+    const prevBoxes = board.boxes.slice();
+    const move = board.step(dir);
+    if (!move) {
+      bumpCharacter(renderer, dir);
+      renderer.fxBump(dir);
+      return false;
+    }
+    let boxIndex = -1;
+    if (move.boxFrom >= 0) {
+      boxIndex = prevBoxes.indexOf(move.boxFrom);
+    }
+    renderer.animate(
+      prevPlayer,
+      board.player,
+      boxIndex >= 0 ? boxIndex : undefined,
+      move.boxTo >= 0 ? move.boxTo : undefined,
+    );
+    updateHud();
+    feedback(move.boxFrom >= 0 ? "push" : "move");
+    if (board.isWon()) {
+      onWin();
+    }
+    return true;
+  };
+  const feedback = (kind = "move") => {
+    if (ctx.settings.hapticsEnabled && "vibrate" in navigator) {
+      try {
+        navigator.vibrate(kind === "push" ? 14 : 8);
+      } catch {}
+    }
+    playSound(kind, ctx.settings.soundEnabled);
+  };
+  const onWin = () => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    updateClock();
+    feedback("win");
+    window.clearTimeout(replayTimer);
+    stopAi();
+    markSolved(params.packId, params.levelIndex);
+    if (session && !sessionSaved) {
+      sessionSaved = true;
+      session.completed = true;
+      session.finishedAt = Date.now();
+      session.elapsedMs = Math.round(performance.now() - startedPerf);
+      session.moves = board.moves;
+      session.pushes = board.pushes;
+      session.undos = undos;
+      session.hintsUsed = hintsUsed;
+      session.solverAssisted = solverAssisted;
+      recordSession(session);
+    }
+    const aiWon = aiBoard?.isWon() ?? false;
+    const title =
+      params.mode === "ai" ? (aiWon ? "A IA venceu!" : "Você venceu!") : "Fase concluída!";
+    const body = el("div");
+    body.append(
+      el("p", {
+        text: `${board.moves} movimentos · ${board.pushes} empurrões · ${timePill.textContent}`,
+      }),
+    );
+    if (params.mode === "ai" && aiBoard) {
+      body.append(
+        el("p", {
+          text: `IA: ${aiBoard.moves} movimentos · ${aiBoard.pushes} empurrões`,
+        }),
+      );
+    }
+    const actions = [];
+    if (hasNextLevel(params)) {
+      actions.push({
+        label: "Próxima fase",
+        primary: true,
+        onClick: () => {
+          const next = nextLevelParams(params);
+          if (next) {
+            ctx.app.navigate((screenCtx) => gameScreen(screenCtx, next), {
+              title: "Jogando",
+              replace: true,
+            });
+          }
+        },
+      });
+    }
+    actions.push({
+      label: "Repetir",
+      onClick: () => restart(),
+    });
+    actions.push({
+      label: "Voltar",
+      onClick: () => ctx.app.back(),
+    });
+    renderer.celebrate();
+    window.setTimeout(() => {
+      if (!destroyed) {
+        showModal({
+          title,
+          body,
+          actions,
+        });
+      }
+    }, 900);
+  };
+  const restart = () => {
+    if (session && board.moves > 0) {
+      session.completed = false;
+      session.finishedAt = Date.now();
+      session.elapsedMs = Math.round(performance.now() - startedPerf);
+      session.moves = board.moves;
+      session.pushes = board.pushes;
+      session.undos = undos;
+      session.hintsUsed = hintsUsed;
+      session.solverAssisted = solverAssisted;
+      recordSession(session);
+      sessionSaved = true;
+    }
+    if (session) {
+      session = {
+        ...session,
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        startedAt: Date.now(),
+        completed: false,
+      };
+      sessionSaved = false;
+      undos = 0;
+      hintsUsed = 0;
+      solverAssisted = false;
+    }
+    const fresh = new Board(
+      parseLevel(
+        params.levelName,
+        params.xsb.split(`
+`),
+      ),
+    );
+    board.boxes = fresh.boxes;
+    board.player = fresh.player;
+    board.clearHistory();
+    board.moves = 0;
+    board.pushes = 0;
+    finished = false;
+    startedAt = Date.now();
+    updateHud();
+    renderer.attach(board);
+    if (aiBoard) {
+      const copy = fresh.clone();
+      aiBoard.boxes = copy.boxes;
+      aiBoard.player = copy.player;
+      aiBoard.clearHistory();
+      aiBoard.moves = 0;
+      aiBoard.pushes = 0;
+      aiRenderer?.attach(aiBoard);
+      aiPlayer?.reset();
+    }
+    replayQueue = null;
+    stopAi();
+    startAi();
+  };
+  const createAiPlayer = () =>
+    ctx.settings.openRouterKey
+      ? new LlmPlayer(
+          {
+            apiKey: ctx.settings.openRouterKey,
+            model: ctx.settings.openRouterModel,
+            referer: location.origin,
+            appTitle: "Nekoban",
+          },
+          ctx.settings.aiSkill,
+        )
+      : new SolverPlayer(ctx.settings.aiSkill);
+  const startAi = () => {
+    if (params.mode !== "ai" || !aiBoard) {
+      return;
+    }
+    aiPlayer = createAiPlayer();
+    const tick = async () => {
+      if (!destroyed && !finished && !!aiBoard && !aiThinking) {
+        aiThinking = true;
+        try {
+          const aiMove = await aiPlayer.nextMove(aiBoard);
+          if (aiMove && !finished) {
+            const prevPlayer = aiBoard.player;
+            const prevBoxes = aiBoard.boxes.slice();
+            const move = aiBoard.step(aiMove.dir);
+            if (move) {
+              let boxIndex = -1;
+              if (move.boxFrom >= 0) {
+                boxIndex = prevBoxes.indexOf(move.boxFrom);
+              }
+              aiRenderer?.animate(
+                prevPlayer,
+                aiBoard.player,
+                boxIndex >= 0 ? boxIndex : undefined,
+                move.boxTo >= 0 ? move.boxTo : undefined,
+              );
+              if (aiHud) {
+                const pills = aiHud.querySelectorAll(".hud-pill");
+                if (pills[1]) {
+                  pills[1].textContent = `${aiBoard.moves} mov · ${aiBoard.pushes} empurrões`;
+                }
+              }
+              if (aiBoard.isWon()) {
+                onAiWin();
+                return;
+              }
+            }
+          }
+        } catch (err) {
+          stopAi();
+          const message = err instanceof Error ? err.message : "Erro na IA";
+          toast(`IA: ${message}`, 3200);
+          return;
+        } finally {
+          aiThinking = false;
+        }
+        if (!finished) {
+          aiTimer = window.setTimeout(tick, 420);
+        }
+      }
+    };
+    aiTimer = window.setTimeout(tick, 700);
+  };
+  const stopAi = () => {
+    if (aiTimer) {
+      window.clearTimeout(aiTimer);
+    }
+    aiTimer = 0;
+  };
+  const onAiWin = () => {
+    if (!finished) {
+      finished = true;
+      stopAi();
+      showModal({
+        title: "A IA venceu!",
+        body: `A IA resolveu em ${aiBoard?.moves ?? 0} movimentos. Tente de novo!`,
+        actions: [
+          {
+            label: "Repetir",
+            primary: true,
+            onClick: () => restart(),
+          },
+          {
+            label: "Voltar",
+            onClick: () => ctx.app.back(),
+          },
+        ],
+      });
+    }
+  };
+  const requestSolution = async () => {
+    if (solving) {
+      return null;
+    }
+    solving = true;
+    toast("Calculando solução…", 6000);
+    try {
+      const result = await getSolver().solve(
+        {
+          width: board.width,
+          height: board.height,
+          walls: board.walls,
+          targets: board.targets,
+          boxes: board.boxes,
+          player: board.player,
+        },
+        {
+          timeLimitMs: 12000,
+        },
+      );
+      if (result.solved) {
+        return result.solution;
+      } else {
+        toast(result.reason ?? "Não foi possível resolver esta posição.");
+        return null;
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Erro no solver");
+      return null;
+    } finally {
+      solving = false;
+    }
+  };
+  const applyHint = () => {
+    hintsUsed++;
+    const hint = findHintPush({
+      width: board.width,
+      height: board.height,
+      walls: board.walls,
+      targets: board.targets,
+      boxes: board.boxes,
+      player: board.player,
+    });
+    if (!hint) {
+      toast("Nenhuma jogada óbvia por aqui — tente desfazer ou reiniciar.");
+      return;
+    }
+    const path = board.pathTo(hint.standCell);
+    if (path && path.length) {
+      walkPath(path, () => {
+        tryMove(hint.dir);
+        toast("Dica aplicada");
+      });
+    } else {
+      tryMove(hint.dir);
+      toast("Dica aplicada");
+    }
+  };
+  const showSolution = async () => {
+    solverAssisted = true;
+    const solution = await requestSolution();
+    if (!solution) {
+      return;
+    }
+    const pushCount = (solution.match(/[URDL]/g) ?? []).length;
+    const body = el("div");
+    body.append(
+      el("p", {
+        text: `Solução com ${solution.length} movimentos (${pushCount} empurrões).`,
+      }),
+    );
+    body.append(
+      el("p", {
+        class: "mono small",
+        text: solution,
+      }),
+    );
+    showModal({
+      title: "Solução",
+      body,
+      actions: [
+        {
+          label: "Reproduzir",
+          primary: true,
+          onClick: () => {
+            replayQueue = solution
+              .toLowerCase()
+              .split("")
+              .map(
+                (ch) =>
+                  ({
+                    u: UP,
+                    r: RIGHT,
+                    d: DOWN,
+                    l: LEFT,
+                  })[ch],
+              )
+              .filter((d) => d !== undefined);
+            playNextReplayStep();
+          },
+        },
+        {
+          label: "Fechar",
+        },
+      ],
+    });
+  };
+  const playNextReplayStep = () => {
+    if (!!replayQueue && !!replayQueue.length) {
+      replayTimer = window.setTimeout(() => {
+        const dir = replayQueue.shift();
+        if (dir === undefined) {
+          replayQueue = null;
+          return;
+        }
+        tryMove(dir);
+        if (replayQueue != null && replayQueue.length) {
+          playNextReplayStep();
+        }
+      }, 90);
+    }
+  };
+  const undoBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Desfazer",
+    },
+    icon("undo"),
+  );
+  const redoBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Refazer",
+    },
+    icon("redo"),
+  );
+  const restartBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Reiniciar",
+    },
+    icon("reset"),
+  );
+  const hintBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Dica",
+    },
+    icon("bulb"),
+  );
+  const solveBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Resolver",
+    },
+    icon("target"),
+  );
+  const zoomBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Ajustar zoom",
+    },
+    icon("search"),
+  );
+  on(undoBtn, "click", () => {
+    undos++;
+    if (board.undo()) {
+      renderer.sync(board);
+      updateHud();
+    }
+  });
+  on(redoBtn, "click", () => {
+    if (board.redo()) {
+      renderer.sync(board);
+      updateHud();
+    }
+  });
+  on(restartBtn, "click", () => restart());
+  on(hintBtn, "click", () => applyHint());
+  on(solveBtn, "click", () => void showSolution());
+  on(zoomBtn, "click", () => renderer.resetView());
+  bar.append(undoBtn, redoBtn, restartBtn, hintBtn, solveBtn, zoomBtn);
+  const dpad = el("div", {
+    class: "dpad",
+  });
+  const padButtons = {
+    up: el(
+      "button",
+      {
+        class: "pad-btn up",
+        type: "button",
+        "aria-label": "Cima",
+      },
+      icon("up"),
+    ),
+    right: el(
+      "button",
+      {
+        class: "pad-btn right",
+        type: "button",
+        "aria-label": "Direita",
+      },
+      icon("right"),
+    ),
+    down: el(
+      "button",
+      {
+        class: "pad-btn down",
+        type: "button",
+        "aria-label": "Baixo",
+      },
+      icon("down"),
+    ),
+    left: el(
+      "button",
+      {
+        class: "pad-btn left",
+        type: "button",
+        "aria-label": "Esquerda",
+      },
+      icon("left"),
+    ),
+  };
+  dpad.append(
+    padButtons.up,
+    padButtons.right,
+    padButtons.down,
+    padButtons.left,
+    el("div", {
+      class: "hub",
+    }),
+  );
+  let heldDir = null;
+  let repeatInterval = 0;
+  let repeatDelay = 0;
+  const setHeldDir = (dir) => {
+    if (heldDir !== dir) {
+      heldDir = dir;
+      if (dir !== null) {
+        inputSeq++;
+      }
+      for (const [name, btn] of Object.entries(padButtons)) {
+        const d = DIR_BY_KEY[name];
+        btn.classList.toggle("active", dir !== null && d === dir);
+      }
+      window.clearTimeout(repeatDelay);
+      window.clearInterval(repeatInterval);
+      if (dir !== null) {
+        tryMove(dir);
+        repeatDelay = window.setTimeout(() => {
+          repeatInterval = window.setInterval(
+            () => {
+              if (!tryMove(dir)) {
+                window.clearInterval(repeatInterval);
+              }
+            },
+            Math.max(60, renderer.animDuration),
+          );
+        }, 230);
+      }
+    }
+  };
+  let padRects = [];
+  const measurePad = () => {
+    padRects = Object.entries(padButtons)
+      .reverse()
+      .map(([name, btn]) => ({
+        dir: DIR_BY_KEY[name],
+        rect: btn.getBoundingClientRect(),
+      }));
+  };
+  const dirAtPoint = (x, y) => {
+    for (const { dir: d, rect } of padRects) {
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return d;
+      }
+    }
+    const box = dpad.getBoundingClientRect();
+    const dx = x - (box.left + box.width / 2);
+    const dy = y - (box.top + box.height / 2);
+    if (Math.hypot(dx, dy) < 16) {
+      return null;
+    } else if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx > 0) {
+        return RIGHT;
+      } else {
+        return LEFT;
+      }
+    } else if (dy > 0) {
+      return DOWN;
+    } else {
+      return UP;
+    }
+  };
+  on(dpad, "pointerdown", (event) => {
+    event.preventDefault();
+    unlockAudio();
+    dpad.setPointerCapture?.(event.pointerId);
+    measurePad();
+    setHeldDir(dirAtPoint(event.clientX, event.clientY));
+  });
+  on(dpad, "pointermove", (event) => {
+    if (event.buttons !== 0 || event.pointerType !== "mouse") {
+      setHeldDir(dirAtPoint(event.clientX, event.clientY));
+    }
+  });
+  on(dpad, "pointerup", () => setHeldDir(null));
+  on(dpad, "pointercancel", () => setHeldDir(null));
+  window.addEventListener("resize", measurePad);
+  const side = el("div", {
+    class: "side-actions",
+  });
+  const levelsBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Níveis",
+    },
+    icon("grid"),
+  );
+  const themeBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Tema",
+    },
+    icon("palette"),
+  );
+  const infoBtn = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Ficha da fase",
+    },
+    icon("info"),
+  );
+  on(levelsBtn, "click", () => ctx.app.back());
+  on(themeBtn, "click", () => {
+    ctx.app.navigate((screenCtx) => themesScreen(screenCtx), {
+      title: "Temas",
+    });
+  });
+  on(infoBtn, "click", () => {
+    showLevelInfo(ctx, {
+      puzzleId: params.puzzleId,
+      collectionId: params.packId,
+      levelName: params.levelName,
+      levelIndex: params.levelIndex,
+      xsb: params.xsb,
+    });
+  });
+  side.append(levelsBtn, themeBtn, infoBtn);
+  controls.append(dpad, side);
+  const pointers = new Map();
+  let pinchDist = 0;
+  let drag = null;
+  let dragDelta = {
+    x: 0,
+    y: 0,
+  };
+  let dragged = false;
+  const localPoint = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    };
+  };
+  on(canvas, "pointerdown", (event) => {
+    pointers.set(event.pointerId, localPoint(event));
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      drag = null;
+      return;
+    }
+    const pt = localPoint(event);
+    const cellPos = renderer.pointToCell(pt.x, pt.y);
+    drag = {
+      x: pt.x,
+      y: pt.y,
+      cell: cellIndex(cellPos),
+    };
+    dragDelta = {
+      x: 0,
+      y: 0,
+    };
+    dragged = false;
+  });
+  on(canvas, "pointermove", (event) => {
+    if (!pointers.has(event.pointerId)) {
+      return;
+    }
+    pointers.set(event.pointerId, localPoint(event));
+    if (pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0 && dist > 0) {
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        renderer.zoomBy(dist / pinchDist, mx, my);
+        pinchDist = dist;
+        dragged = true;
+      }
+      return;
+    }
+    if (!drag) {
+      return;
+    }
+    const pt = localPoint(event);
+    dragDelta.x += pt.x - (drag.x + dragDelta.x);
+    dragDelta.y += pt.y - (drag.y + dragDelta.y);
+    const tile = currentTileSize();
+    if (Math.hypot(dragDelta.x, dragDelta.y) > tile * 0.62) {
+      const dir =
+        Math.abs(dragDelta.x) > Math.abs(dragDelta.y)
+          ? dragDelta.x > 0
+            ? RIGHT
+            : LEFT
+          : dragDelta.y > 0
+            ? DOWN
+            : UP;
+      inputSeq++;
+      tryMove(dir);
+      dragDelta = {
+        x: 0,
+        y: 0,
+      };
+      drag = {
+        x: pt.x,
+        y: pt.y,
+        cell: drag.cell,
+      };
+      dragged = true;
+    }
+  });
+  on(canvas, "pointerup", (event) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) {
+      pinchDist = 0;
+    }
+    if (drag && !dragged) {
+      const pt = localPoint(event);
+      const cellPos = renderer.pointToCell(pt.x, pt.y);
+      const cell = cellIndex(cellPos);
+      if (cell >= 0) {
+        onTapCell(cell);
+      }
+    }
+    drag = null;
+  });
+  on(canvas, "pointercancel", (event) => {
+    pointers.delete(event.pointerId);
+    pinchDist = 0;
+    drag = null;
+  });
+  const cellIndex = (pos) =>
+    pos.cx < 0 || pos.cy < 0 || pos.cx >= board.width || pos.cy >= board.height
+      ? -1
+      : pos.cy * board.width + pos.cx;
+  const currentTileSize = () => {
+    const zoom = renderer.getZoom();
+    const rect = canvas.getBoundingClientRect();
+    const base = Math.min((rect.width - 16) / board.width, (rect.height - 16) / board.height);
+    return Math.max(4, base * zoom);
+  };
+  const onTapCell = (cell) => {
+    if (board.boxIndexAt(cell) >= 0) {
+      pushBoxToward(cell);
+      return;
+    }
+    const path = board.pathTo(cell);
+    if (path && path.length) {
+      walkPath(path);
+      return;
+    }
+    const pushPath = searchPathWithPushes(cell);
+    if (pushPath && pushPath.length) {
+      walkPath(pushPath);
+    }
+  };
+  const pushBoxToward = (cell) => {
+    const bx = cell % board.width;
+    const by = Math.floor(cell / board.width);
+    const px = board.player % board.width;
+    const py = Math.floor(board.player / board.width);
+    const reach = board.reachable();
+    const options = [];
+    for (let dir = 0; dir < 4; dir++) {
+      const dx = DX[dir];
+      const dy = DY[dir];
+      const standX = bx - dx;
+      const standY = by - dy;
+      const destX = bx + dx;
+      const destY = by + dy;
+      if (!board.inBounds(standX, standY) || !board.inBounds(destX, destY)) {
+        continue;
+      }
+      const stand = standY * board.width + standX;
+      const dest = destY * board.width + destX;
+      if (reach[stand]) {
+        if (!board.isWall(destX, destY) && !(board.boxIndexAt(dest) >= 0)) {
+          options.push({
+            dir,
+            stand,
+            distance: Math.abs(standX - px) + Math.abs(standY - py),
+          });
+        }
+      }
+    }
+    if (!options.length) {
+      toast("Não dá para empurrar essa caixa a partir daqui.");
+      return;
+    }
+    options.sort((a, b) => a.distance - b.distance);
+    const best = options[0];
+    const path = board.pathTo(best.stand);
+    const push = () => {
+      if (!tryMove(best.dir)) {
+        toast("A caixa não pode ser empurrada para esse lado.");
+      }
+    };
+    if (path && path.length) {
+      walkPath(path, push);
+    } else {
+      push();
+    }
+  };
+  const walkPath = (dirs, done) => {
+    let index = 0;
+    const walkId = ++inputSeq;
+    const stepOnce = () => {
+      if (walkId !== inputSeq) {
+        return;
+      }
+      if (index >= dirs.length || finished || solving) {
+        done?.();
+        return;
+      }
+      const dir = dirs[index++];
+      if (!tryMove(dir)) {
+        done?.();
+        return;
+      }
+      if (index < dirs.length) {
+        window.setTimeout(stepOnce, 52);
+      } else {
+        window.setTimeout(() => done?.(), 60);
+      }
+    };
+    stepOnce();
+  };
+  const searchPathWithPushes = (target) => {
+    const stateKey = (player, boxes) =>
+      `${player}|${boxes
+        .slice()
+        .sort((a, b) => a - b)
+        .join(",")}`;
+    const startKey = stateKey(board.player, board.boxes);
+    const seen = new Set([startKey]);
+    const queue = [
+      {
+        player: board.player,
+        boxes: board.boxes.slice(),
+        path: [],
+      },
+    ];
+    let steps = 0;
+    while (queue.length && steps++ < 40000) {
+      const node = queue.shift();
+      if (node.player === target) {
+        return node.path;
+      }
+      for (let dir = 0; dir < 4; dir++) {
+        const dx = DIR_VECTORS[dir].dx;
+        const dy = DIR_VECTORS[dir].dy;
+        const x = node.player % board.width;
+        const y = Math.floor(node.player / board.width);
+        const nx = x + dx;
+        const ny = y + dy;
+        if (board.isWall(nx, ny)) {
+          continue;
+        }
+        const next = ny * board.width + nx;
+        const boxes = node.boxes.slice();
+        const boxIndex = boxes.indexOf(next);
+        let playerAt = next;
+        if (boxIndex >= 0) {
+          const bx = nx + dx;
+          const by = ny + dy;
+          if (board.isWall(bx, by)) {
+            continue;
+          }
+          const boxTo = by * board.width + bx;
+          if (boxes.includes(boxTo)) {
+            continue;
+          }
+          boxes[boxIndex] = boxTo;
+          playerAt = next;
+        }
+        const key = stateKey(playerAt, boxes);
+        if (!seen.has(key)) {
+          seen.add(key);
+          queue.push({
+            player: playerAt,
+            boxes,
+            path: [...node.path, dir],
+          });
+        }
+      }
+    }
+    return null;
+  };
+  const layout = () => {
+    const rect = stage.getBoundingClientRect();
+    const single = params.mode !== "ai";
+    const half = single ? rect.height : Math.round(rect.height / 2);
+    const aiBelow = ctx.settings.aiSide !== "top";
+    const playerH = single ? rect.height : aiBelow ? half : rect.height - half;
+    canvas.style.top = single || aiBelow ? "0px" : `${half}px`;
+    canvas.style.width = `${rect.width}px`;
+    canvas.style.height = `${playerH}px`;
+    renderer.setViewport({
+      x: 0,
+      y: 0,
+      width: rect.width,
+      height: playerH,
+    });
+    if (aiRenderer && aiCanvas) {
+      const aiH = rect.height - playerH;
+      const aiTop = aiBelow ? half : 0;
+      aiCanvas.style.top = `${aiTop}px`;
+      aiCanvas.style.width = `${rect.width}px`;
+      aiCanvas.style.height = `${aiH}px`;
+      aiRenderer.setViewport({
+        x: 0,
+        y: 0,
+        width: rect.width,
+        height: aiH,
+      });
+      const divider = stage.querySelector(".split-divider");
+      if (divider) {
+        divider.style.top = `${half}px`;
+        divider.style.display = single ? "none" : "";
+      }
+      if (aiHud) {
+        aiHud.style.top = `${aiTop + 8}px`;
+        aiHud.style.display = single ? "none" : "";
+      }
+    }
+  };
+  const resizeObserver = new ResizeObserver(() => layout());
+  const onKeyDown = (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const tag = event.target && event.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      return;
+    }
+    if (document.querySelector(".overlay")) {
+      return;
+    }
+    const key = event.key;
+    const dir = {
+      ArrowUp: 0,
+      ArrowRight: 1,
+      ArrowDown: 2,
+      ArrowLeft: 3,
+      w: 0,
+      W: 0,
+      d: 1,
+      D: 1,
+      s: 2,
+      S: 2,
+      a: 3,
+      A: 3,
+    }[key];
+    if (dir !== undefined) {
+      event.preventDefault();
+      const now = performance.now();
+      if (event.repeat && now - (onKeyDown.t || 0) < renderer.animDuration * 0.9) {
+        return;
+      }
+      onKeyDown.t = now;
+      inputSeq++;
+      tryMove(dir);
+      return;
+    }
+    if (key === "z" || key === "Z" || key === "u" || key === "U" || key === "Backspace") {
+      event.preventDefault();
+      undoBtn.click();
+    } else if (key === "y" || key === "Y") {
+      event.preventDefault();
+      redoBtn.click();
+    } else if (key === "r" || key === "R") {
+      restartBtn.click();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown);
+  resizeObserver.observe(stage);
+  window.addEventListener("orientationchange", () => setTimeout(layout, 250));
+  session = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    puzzleId: params.puzzleId ?? `local-${hashString(params.xsb)}`,
+    collectionId: params.packId,
+    levelName: params.levelName,
+    startedAt: Date.now(),
+    moves: 0,
+    pushes: 0,
+    undos: 0,
+    restarts: 0,
+    hintsUsed: 0,
+    solverAssisted: false,
+    completed: false,
+  };
+  window.__sokoban = {
+    state: () => ({
+      width: board.width,
+      height: board.height,
+      player: board.player,
+      boxes: board.boxes.slice(),
+      moves: board.moves,
+      pushes: board.pushes,
+      finished,
+      won: board.isWon(),
+    }),
+    cell: (x, y) => y * board.width + x,
+    positions: () => renderer.debugPositions(),
+  };
+  ctx.setTitle(
+    params.levelName || "Nekoban",
+    `${(params.levelPos ?? params.levelIndex) + 1}/${params.levelTotal}`,
+  );
+  assets.then(({ image, character }) => {
+    if (image) {
+      renderer.setTheme(theme, image, character);
+      if (aiRenderer) {
+        aiRenderer.setTheme(theme, image, character);
+      }
+    }
+    renderer.setOptions({
+      showGrid: ctx.settings.showGrid,
+    });
+    renderer.setAnimationSpeed(ctx.settings.animationSpeed);
+    aiRenderer?.setOptions({
+      showGrid: ctx.settings.showGrid,
+    });
+    aiRenderer?.setAnimationSpeed(ctx.settings.animationSpeed);
+    renderer.attach(board);
+    if (aiRenderer && aiBoard) {
+      aiRenderer.attach(aiBoard);
+    }
+    layout();
+    updateHud();
+    startAi();
+  });
+  return {
+    el: root,
+    destroy() {
+      window.removeEventListener("keydown", onKeyDown);
+      destroyed = true;
+      if (session && !sessionSaved && board.moves > 0) {
+        session.completed = false;
+        session.finishedAt = Date.now();
+        session.elapsedMs = Math.round(performance.now() - startedPerf);
+        session.moves = board.moves;
+        session.pushes = board.pushes;
+        session.undos = undos;
+        session.hintsUsed = hintsUsed;
+        session.solverAssisted = solverAssisted;
+        recordSession(session);
+        sessionSaved = true;
+      }
+      window.clearInterval(clockInterval);
+      stopAi();
+      window.clearTimeout(replayTimer);
+      resizeObserver.disconnect();
+      renderer.destroy();
+      aiRenderer?.destroy();
+    },
+  };
+}

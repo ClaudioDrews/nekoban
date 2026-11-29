@@ -1,0 +1,632 @@
+/**
+ * Level editor (grid and ASCII) and "My levels".
+ */
+import { clear, el, on } from "../dom.js";
+import { icon } from "../icons.js";
+import { levelToXsb, parseLevel } from "../levels/xsb.js";
+import { getCustomLevels, saveCustomLevels } from "../storage.js";
+import { showModal, toast } from "../ui.js";
+import { levelsScreen } from "./levels.js";
+
+const EDITOR_PALETTE = [
+  {
+    char: " ",
+    label: "Chão",
+    cls: "",
+  },
+  {
+    char: "#",
+    label: "Parede",
+    cls: "wall",
+  },
+  {
+    char: ".",
+    label: "Alvo",
+    cls: "target",
+  },
+  {
+    char: "$",
+    label: "Caixa",
+    cls: "box",
+  },
+  {
+    char: "@",
+    label: "Jogador",
+    cls: "player",
+  },
+];
+
+const DEFAULT_GRID = ["#######", "#     #", "# @$. #", "#     #", "#######"];
+
+export function editorScreen(ctx, levelId) {
+  const root = el("div", {
+    class: "scroll",
+  });
+  ctx.setTitle("Editor de fases", "Minhas fases");
+  const existing = levelId ? getCustomLevels().find((lvl) => lvl.id === levelId) : undefined;
+  let width = 7;
+  let height = 5;
+  let cells = [];
+  let name = existing?.name ?? "Minha fase";
+  let brush = "#";
+  let asciiMode = false;
+  const emptyCell = () => ({
+    wall: false,
+    target: false,
+    box: false,
+    player: false,
+  });
+  const loadDefault = () => {
+    width = DEFAULT_GRID[0].length;
+    height = DEFAULT_GRID.length;
+    cells = [];
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const ch = DEFAULT_GRID[y][x] ?? " ";
+        const cell = emptyCell();
+        if (ch === "#") {
+          cell.wall = true;
+        } else if (ch === ".") {
+          cell.target = true;
+        } else if (ch === "$") {
+          cell.box = true;
+        } else if (ch === "@") {
+          cell.player = true;
+        }
+        cells.push(cell);
+      }
+    }
+  };
+  const loadXsb = (xsb) => {
+    try {
+      const level = parseLevel(
+        "temp",
+        xsb.split(`
+`),
+      );
+      width = level.width;
+      height = level.height;
+      cells = [];
+      for (let i = 0; i < width * height; i++) {
+        const cell = emptyCell();
+        cell.wall = level.walls[i] === 1;
+        cell.target = level.targets[i] === 1;
+        cell.box = level.boxes.includes(i);
+        cell.player = level.player === i;
+        cells.push(cell);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (existing) {
+    if (!loadXsb(existing.xsb)) {
+      loadDefault();
+    }
+    name = existing.name;
+  } else {
+    loadDefault();
+  }
+  const idx = (x, y) => y * width + x;
+  const cellAt = (x, y) => cells[idx(x, y)];
+  const toXsb = () => {
+    const level = {
+      width,
+      height,
+      walls: new Uint8Array(width * height),
+      targets: new Uint8Array(width * height),
+      boxes: [],
+      player: -1,
+    };
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const cell = cellAt(x, y);
+        const i = idx(x, y);
+        if (cell.wall) {
+          level.walls[i] = 1;
+        }
+        if (cell.target) {
+          level.targets[i] = 1;
+        }
+        if (cell.box) {
+          level.boxes.push(i);
+        }
+        if (cell.player) {
+          level.player = i;
+        }
+      }
+    }
+    return levelToXsb(level);
+  };
+  const paint = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) {
+      return;
+    }
+    const cell = cellAt(x, y);
+    if (brush === "#") {
+      cell.wall = true;
+      cell.target = false;
+    } else if (brush === ".") {
+      cell.target = true;
+      cell.wall = false;
+      cell.box = false;
+      cell.player = false;
+    } else if (brush === "$") {
+      cell.box = true;
+      cell.wall = false;
+      cell.target = false;
+      cell.player = false;
+    } else if (brush === "@") {
+      cell.player = true;
+      cell.wall = false;
+      cell.target = false;
+      cell.box = false;
+    } else {
+      cell.wall = false;
+      cell.target = false;
+      cell.box = false;
+      cell.player = false;
+    }
+    renderGrid();
+  };
+  const resize = (newWidth, newHeight) => {
+    const next = [];
+    for (let y = 0; y < newHeight; y++) {
+      for (let x = 0; x < newWidth; x++) {
+        next.push(
+          x < width && y < height
+            ? {
+                ...cells[idx(x, y)],
+              }
+            : emptyCell(),
+        );
+      }
+    }
+    width = newWidth;
+    height = newHeight;
+    cells = next;
+    renderGrid();
+  };
+  const palette = el("div", {
+    class: "palette",
+  });
+  const grid = el("div", {
+    class: "editor-grid",
+  });
+  const textarea = el("textarea", {
+    class: "textarea",
+    spellcheck: "false",
+    "aria-label": "Fase em ASCII",
+  });
+  const asciiWrap = el(
+    "div",
+    {
+      style: "display:none",
+    },
+    textarea,
+  );
+  const status = el("div", {
+    class: "muted small",
+  });
+  const renderPalette = () => {
+    clear(palette);
+    for (const item of EDITOR_PALETTE) {
+      const btn = el("button", {
+        class: brush === item.char ? "active" : "",
+        type: "button",
+        title: item.label,
+        text: item.char === " " ? "␣" : item.char,
+      });
+      on(btn, "click", () => {
+        brush = item.char;
+        renderPalette();
+      });
+      palette.append(btn);
+    }
+  };
+  const renderGrid = () => {
+    clear(grid);
+    grid.style.gridTemplateColumns = `repeat(${width}, 24px)`;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const cell = cellAt(x, y);
+        const cls = cell.wall
+          ? "wall"
+          : cell.player
+            ? "player"
+            : cell.box
+              ? "box"
+              : cell.target
+                ? "target"
+                : "";
+        const ch = cell.wall ? "#" : cell.player ? "@" : cell.box ? "$" : cell.target ? "." : "";
+        const btn = el("button", {
+          class: `ed-cell ${cls}`,
+          type: "button",
+          text: ch,
+        });
+        on(btn, "click", () => paint(x, y));
+        grid.append(btn);
+      }
+    }
+    const boxes = cells.filter((c) => c.box).length;
+    const targets = cells.filter((c) => c.target).length;
+    const players = cells.filter((c) => c.player).length;
+    status.textContent = `${width}×${height} · ${boxes} caixa(s) · ${targets} alvo(s) · ${players} jogador(es)`;
+    if (asciiMode) {
+      textarea.value = toXsb();
+    }
+  };
+  const sizeRow = el("div", {
+    class: "row",
+    style: "justify-content:center;gap:6px;margin-bottom:10px",
+  });
+  const widthMinus = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Diminuir largura",
+    },
+    el("span", {
+      text: "−",
+    }),
+  );
+  const widthPlus = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Aumentar largura",
+    },
+    el("span", {
+      text: "+",
+    }),
+  );
+  const heightMinus = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Diminuir altura",
+    },
+    el("span", {
+      text: "−",
+    }),
+  );
+  const heightPlus = el(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Aumentar altura",
+    },
+    el("span", {
+      text: "+",
+    }),
+  );
+  on(widthMinus, "click", () => resize(Math.max(3, width - 1), height));
+  on(widthPlus, "click", () => resize(Math.min(24, width + 1), height));
+  on(heightMinus, "click", () => resize(width, Math.max(3, height - 1)));
+  on(heightPlus, "click", () => resize(width, Math.min(24, height + 1)));
+  sizeRow.append(
+    el("span", {
+      class: "muted small",
+      text: "Largura",
+    }),
+    widthMinus,
+    widthPlus,
+    el("span", {
+      class: "muted small",
+      text: "Altura",
+    }),
+    heightMinus,
+    heightPlus,
+  );
+  const gridWrap = el("div", {}, grid, status);
+  const toggleBtn = el(
+    "button",
+    {
+      class: "btn ghost",
+      type: "button",
+    },
+    icon("pencil"),
+    el("span", {
+      text: "Ver ASCII",
+    }),
+  );
+  on(toggleBtn, "click", () => {
+    asciiMode = !asciiMode;
+    asciiWrap.style.display = asciiMode ? "" : "none";
+    gridWrap.style.display = asciiMode ? "none" : "";
+    palette.style.display = asciiMode ? "none" : "";
+    sizeRow.style.display = asciiMode ? "none" : "";
+    toggleBtn.lastElementChild.textContent = asciiMode ? "Ver grade" : "Ver ASCII";
+    if (asciiMode) {
+      textarea.value = toXsb();
+    }
+  });
+  on(textarea, "blur", () => {
+    if (!loadXsb(textarea.value)) {
+      toast("Texto inválido — mantenha o formato XSB.");
+      textarea.value = toXsb();
+      return;
+    }
+    renderGrid();
+  });
+  const nameInput = el("input", {
+    class: "input",
+    type: "text",
+    value: name,
+    placeholder: "Nome da fase",
+  });
+  on(nameInput, "input", () => {
+    name = nameInput.value;
+  });
+  const saveBtn = el(
+    "button",
+    {
+      class: "btn primary",
+      type: "button",
+    },
+    icon("save"),
+    el("span", {
+      text: "Salvar fase",
+    }),
+  );
+  on(saveBtn, "click", () => {
+    const xsb = asciiMode ? textarea.value : toXsb();
+    const check = validateXsb(xsb);
+    if (!check.ok) {
+      showModal({
+        title: "Fase inválida",
+        body: check.message,
+        actions: [
+          {
+            label: "Entendi",
+            primary: true,
+          },
+        ],
+      });
+      return;
+    }
+    const levels = getCustomLevels();
+    const now = Date.now();
+    if (existing) {
+      const found = levels.find((lv) => lv.id === existing.id);
+      if (found) {
+        found.xsb = xsb;
+        found.name = name.trim() || "Sem nome";
+        found.updatedAt = now;
+      }
+    } else {
+      levels.push({
+        id: `custom-${now}-${Math.random().toString(36).slice(2, 7)}`,
+        name: name.trim() || `Fase ${levels.length + 1}`,
+        xsb,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    saveCustomLevels(levels);
+    toast('Fase salva em "Minhas fases"');
+    ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "solo", "minhas-fases"), {
+      title: "Minhas fases",
+      replace: true,
+    });
+  });
+  const testBtn = el(
+    "button",
+    {
+      class: "btn",
+      type: "button",
+    },
+    icon("play"),
+    el("span", {
+      text: "Testar",
+    }),
+  );
+  on(testBtn, "click", () => {
+    const xsb = asciiMode ? textarea.value : toXsb();
+    const check = validateXsb(xsb);
+    if (!check.ok) {
+      showModal({
+        title: "Fase inválida",
+        body: check.message,
+        actions: [
+          {
+            label: "Entendi",
+            primary: true,
+          },
+        ],
+      });
+      return;
+    }
+    ctx.app.navigate(
+      (screenCtx) =>
+        import("./game.js").then((mod) =>
+          mod.gameScreen(screenCtx, {
+            packId: "minhas-fases",
+            xsb,
+            levelName: name.trim() || "Fase sem nome",
+            levelIndex: 0,
+            levelTotal: 1,
+            mode: "solo",
+          }),
+        ),
+      {
+        title: "Testando",
+      },
+    );
+  });
+  const mine = getCustomLevels();
+  const mineCard = el(
+    "div",
+    {
+      class: "card",
+    },
+    el("h2", {
+      text: "Minhas fases",
+    }),
+  );
+  if (!mine.length) {
+    mineCard.append(
+      el("p", {
+        text: "Você ainda não criou nenhuma fase.",
+      }),
+    );
+  } else {
+    const list = el("div", {
+      class: "level-list",
+    });
+    for (const lvl of mine) {
+      const row = el("div", {
+        class: "row between",
+        style: "padding:7px 0;border-bottom:1px solid var(--line)",
+      });
+      row.append(
+        el(
+          "div",
+          {
+            class: "grow",
+          },
+          el("strong", {
+            class: "small",
+            text: lvl.name,
+          }),
+          el("div", {
+            class: "muted small",
+            text: `${
+              lvl.xsb.split(`
+`).length
+            } linhas`,
+          }),
+        ),
+      );
+      const editBtn = el(
+        "button",
+        {
+          class: "icon-btn",
+          type: "button",
+          "aria-label": "Editar",
+        },
+        icon("pencil"),
+      );
+      on(editBtn, "click", () => {
+        ctx.app.navigate((screenCtx) => editorScreen(screenCtx, lvl.id), {
+          title: "Editor de fases",
+        });
+      });
+      const deleteBtn = el(
+        "button",
+        {
+          class: "icon-btn",
+          type: "button",
+          "aria-label": "Excluir",
+        },
+        icon("trash"),
+      );
+      on(deleteBtn, "click", () => {
+        saveCustomLevels(getCustomLevels().filter((lv) => lv.id !== lvl.id));
+        toast("Fase excluída");
+        ctx.app.navigate((screenCtx) => editorScreen(screenCtx), {
+          title: "Editor de fases",
+          replace: true,
+        });
+      });
+      row.append(editBtn, deleteBtn);
+      list.append(row);
+    }
+    mineCard.append(list);
+  }
+  root.append(
+    el(
+      "div",
+      {
+        class: "card",
+      },
+      el("h2", {
+        text: "Nova fase",
+      }),
+      el("p", {
+        text: "Toque na grade para desenhar. Use os caracteres: # parede, @ jogador, $ caixa, . alvo.",
+      }),
+    ),
+    el(
+      "div",
+      {
+        class: "row",
+        style: "margin-bottom:10px",
+      },
+      nameInput,
+    ),
+    palette,
+    sizeRow,
+    gridWrap,
+    el(
+      "div",
+      {
+        class: "btn-row",
+        style: "margin-top:12px",
+      },
+      saveBtn,
+      testBtn,
+    ),
+    el(
+      "div",
+      {
+        class: "btn-row",
+        style: "margin-top:8px",
+      },
+      toggleBtn,
+    ),
+    asciiWrap,
+    mineCard,
+  );
+  renderPalette();
+  renderGrid();
+  return {
+    el: root,
+  };
+}
+
+function validateXsb(xsb) {
+  let players = 0;
+  let boxes = 0;
+  let targets = 0;
+  for (const line of xsb.split(`
+`)) {
+    for (const ch of line) {
+      if (ch === "@" || ch === "+") {
+        players++;
+      } else if (ch === "$" || ch === "*") {
+        boxes++;
+      }
+      if (ch === "." || ch === "*" || ch === "+") {
+        targets++;
+      }
+    }
+  }
+  if (players !== 1) {
+    return {
+      ok: false,
+      message: "É preciso exatamente um jogador (@).",
+    };
+  } else if (boxes === 0) {
+    return {
+      ok: false,
+      message: "É preciso pelo menos uma caixa ($).",
+    };
+  } else if (targets < boxes) {
+    return {
+      ok: false,
+      message: `Há ${boxes} caixa(s) mas apenas ${targets} alvo(s).`,
+    };
+  } else {
+    return {
+      ok: true,
+      message: "",
+    };
+  }
+}
