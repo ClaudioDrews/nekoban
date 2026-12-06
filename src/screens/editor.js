@@ -39,6 +39,13 @@ const EDITOR_PALETTE = [
 
 const DEFAULT_GRID = ["#######", "#     #", "# @$. #", "#     #", "#######"];
 
+/**
+ * The board being edited when the player pressed Test. The editor is rebuilt
+ * when the player comes back from the test, and this puts the draft back
+ * instead of the saved level or the sample. Used once, by the next editor.
+ */
+let pendingDraft = null;
+
 export function editorScreen(ctx, levelId) {
   const root = el("div", {
     class: "scroll",
@@ -108,6 +115,12 @@ export function editorScreen(ctx, levelId) {
     name = existing.name;
   } else {
     loadDefault();
+  }
+  // Coming back from a test: restore the draft that was being tested.
+  const draft = pendingDraft?.levelId === (levelId ?? null) ? pendingDraft : null;
+  pendingDraft = null;
+  if (draft && loadXsb(draft.xsb)) {
+    name = draft.name;
   }
   const idx = (x, y) => y * width + x;
   const cellAt = (x, y) => cells[idx(x, y)];
@@ -344,6 +357,15 @@ export function editorScreen(ctx, levelId) {
     }),
   );
   on(toggleBtn, "click", () => {
+    if (asciiMode && !loadXsb(textarea.value)) {
+      // Stay in the text view: going back to the grid would throw away the
+      // text, which the player may be halfway through fixing.
+      toast(t("editor.invalidAscii"));
+      return;
+    }
+    if (asciiMode) {
+      renderGrid();
+    }
     asciiMode = !asciiMode;
     asciiWrap.style.display = asciiMode ? "" : "none";
     gridWrap.style.display = asciiMode ? "none" : "";
@@ -356,12 +378,16 @@ export function editorScreen(ctx, levelId) {
   });
   on(textarea, "blur", () => {
     if (!loadXsb(textarea.value)) {
+      // Keep what was typed: it is often only invalid halfway through an edit.
+      // The grid keeps the last valid board until the text parses again.
       toast(t("editor.invalidAscii"));
-      textarea.value = toXsb();
       return;
     }
     renderGrid();
   });
+  if (draft?.asciiMode) {
+    toggleBtn.click(); // the draft was tested from the text view
+  }
   const nameInput = el("input", {
     class: "input",
     type: "text",
@@ -450,6 +476,13 @@ export function editorScreen(ctx, levelId) {
       });
       return;
     }
+    // The editor is rebuilt on the way back from the test: keep the draft.
+    pendingDraft = {
+      levelId: levelId ?? null,
+      xsb,
+      name,
+      asciiMode,
+    };
     ctx.app.navigate(
       (screenCtx) =>
         import("./game.js").then((mod) =>

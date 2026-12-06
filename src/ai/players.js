@@ -168,9 +168,21 @@ function legalMoves(board) {
   return dirs;
 }
 
+/** Invalid answers in a row after which the model is replaced by the solver. */
+const MAX_INVALID_REPLIES = 3;
+
 export class LlmPlayer {
   /** Earlier turns as { prompt, reply } pairs, oldest first. */
   history = [];
+  /** Answers in a row that gave no legal move. */
+  invalidStreak = 0;
+  /**
+   * True once the model gave MAX_INVALID_REPLIES unusable answers in a row.
+   * From then on the local solver plays, so a model that cannot answer does
+   * not keep spending paid calls without moving.
+   */
+  gaveUp = false;
+  fallback = null;
 
   constructor(config, skill = 3) {
     this.config = config;
@@ -179,9 +191,15 @@ export class LlmPlayer {
 
   reset() {
     this.history = [];
+    this.invalidStreak = 0;
+    this.fallback?.reset();
   }
 
   async nextMove(board) {
+    if (this.gaveUp) {
+      this.fallback ||= new SolverPlayer(this.skill);
+      return this.fallback.nextMove(board);
+    }
     const ascii = boardToAscii(board);
     const total = board.boxes.length;
     const onTarget = board.boxesOnTarget();
@@ -213,15 +231,22 @@ export class LlmPlayer {
       // Room for models that reason before answering; the reply itself is one letter.
       maxTokens: 512,
     });
-    this.history.push({
-      prompt,
-      reply,
-    });
     const dir = parseDirection(reply);
     if (dir === null || !board.step(dir)) {
+      // An unusable answer is left out of the history, so the next turn does
+      // not show the model its own mistake as an example to follow.
+      this.invalidStreak++;
+      if (this.invalidStreak >= MAX_INVALID_REPLIES) {
+        this.gaveUp = true;
+      }
       return null;
     } else {
       board.undo();
+      this.invalidStreak = 0;
+      this.history.push({
+        prompt,
+        reply,
+      });
       return {
         dir,
         note: t("game.aiModel"),

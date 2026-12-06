@@ -206,6 +206,25 @@ export function hasFrozenBox(width, height, walls, targets, boxes) {
 
 export const INF = 1073741823;
 
+/**
+ * Largest distance table (targets × cells) the analysis will build. The table
+ * is an Int32Array, so this is 128 MB. Only a handful of giant levels go past
+ * it (Aeternus would need 1.77 GB); for those the hint and the solver refuse
+ * instead of exhausting the memory of the tab.
+ */
+export const MAX_DISTANCE_ENTRIES = 32 * 1024 * 1024;
+
+/** Whether the level is too big for buildDistanceTables (see MAX_DISTANCE_ENTRIES). */
+export function analysisTooLarge(width, height, targets) {
+  let goals = 0;
+  for (let i = 0; i < targets.length; i++) {
+    if (targets[i]) {
+      goals++;
+    }
+  }
+  return goals * width * height > MAX_DISTANCE_ENTRIES;
+}
+
 export function buildDistanceTables(width, height, walls, goals) {
   const cellCount = width * height;
   const distances = new Int32Array(goals.length * cellCount);

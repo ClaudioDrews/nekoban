@@ -3,6 +3,7 @@
  */
 import { DX, DY } from "../core/directions.js";
 import {
+  analysisTooLarge,
   INF,
   buildDistanceTables,
   computeDeadSquares,
@@ -107,6 +108,8 @@ export class Solver {
   solve(level, options = {}) {
     const timeLimitMs = options.timeLimitMs ?? 10000;
     const nodeLimit = options.nodeLimit ?? 400000;
+    // The clock is read every `timeCheckEvery` nodes (a power of two).
+    const timeMask = (options.timeCheckEvery ?? 128) - 1;
     this.weight = options.weight ?? 1;
     this.usePenalty = this.weight !== 1;
     const onProgress = options.onProgress;
@@ -115,6 +118,11 @@ export class Solver {
     this.height = level.height;
     this.cells = level.width * level.height;
     this.startTime = Date.now();
+    if (analysisTooLarge(level.width, level.height, level.targets)) {
+      // Checked before any allocation: the distance table alone would not fit.
+      this.nodes = 0;
+      return this.failure("solver.tooLarge");
+    }
     this.cancelled = false;
     this.nodes = 0;
     this.best = new Map();
@@ -155,6 +163,10 @@ export class Solver {
     if (this.hasMatchingDeadlockStatic(level.boxes, goals, tables)) {
       return this.failure("solver.distinctTargets");
     }
+    if (Date.now() - this.startTime > timeLimitMs) {
+      // The set-up alone used the whole budget (a short check on a big level).
+      return this.failure("solver.timeLimit");
+    }
     const startBoxes = level.boxes.slice();
     const h0 = this.heuristic(startBoxes);
     if (h0 >= INF) {
@@ -180,7 +192,7 @@ export class Solver {
       }
       const node = open.pop();
       this.nodes++;
-      if (!(this.nodes & 127)) {
+      if (!(this.nodes & timeMask)) {
         const elapsed = Date.now() - this.startTime;
         onProgress?.({
           nodes: this.nodes,

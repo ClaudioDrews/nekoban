@@ -793,6 +793,10 @@ export function levelsScreen(ctx, mode, initialPackId) {
     content.append(card);
   };
   const play = (packId, xsb, levelName, levelIndex, levelTotal, puzzleId, levelId) => {
+    // Taken now, not inside the factory: the factory runs again whenever the
+    // game screen is rebuilt (coming back from the themes), and the pending
+    // position can only be taken once, so "Next level" would disappear.
+    const levelPos = takePendingPosition();
     ctx.app.navigate(
       (screenCtx) =>
         import("./game.js").then((mod) =>
@@ -805,7 +809,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             mode,
             puzzleId,
             levelId,
-            levelPos: takePendingPosition(),
+            levelPos,
           }),
         ),
       {

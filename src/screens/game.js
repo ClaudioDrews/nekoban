@@ -14,7 +14,7 @@ import { parseLevel } from "../levels/xsb.js";
 import { bumpCharacter } from "../render/character.js";
 import { Renderer } from "../render/renderer.js";
 import { showLevelInfo } from "./level-info.js";
-import { computeDeadSquares, hasFrozenBox } from "../solver/analysis.js";
+import { analysisTooLarge, computeDeadSquares, hasFrozenBox } from "../solver/analysis.js";
 import { getSolver } from "../solver/client.js";
 import { findHintPush } from "../solver/hint.js";
 import { recordSession } from "../storage.js";
@@ -324,6 +324,27 @@ export function gameScreen(ctx, params) {
     }
     playSound(kind, ctx.settings.soundEnabled);
   };
+  /**
+   * Records the current attempt as not completed, once, at the moment it ends
+   * (restart, leaving, or a lost duel), so its time stops there.
+   */
+  const recordUnfinished = () => {
+    if (!session || sessionSaved || board.moves === 0) {
+      return;
+    }
+    session.completed = false;
+    session.finishedAt = Date.now();
+    session.elapsedMs = Math.round(performance.now() - startedPerf);
+    session.moves = board.moves;
+    session.pushes = board.pushes;
+    session.undos = undos;
+    session.hintsUsed = hintsUsed;
+    session.solverAssisted = solverAssisted;
+    recordSession(session);
+    sessionSaved = true;
+  };
+  // The win dialog opens after the celebration; restart cancels it.
+  let winDialogTimer = 0;
   const onWin = () => {
     if (finished) {
       return;
@@ -396,8 +417,12 @@ export function gameScreen(ctx, params) {
       onClick: () => ctx.app.back(),
     });
     renderer.celebrate();
-    window.setTimeout(() => {
-      if (!destroyed) {
+    window.clearTimeout(winDialogTimer);
+    winDialogTimer = window.setTimeout(() => {
+      winDialogTimer = 0;
+      // A restart during the celebration starts a new attempt: the dialog of
+      // the one just won must not appear over it.
+      if (!destroyed && finished) {
         showModal({
           title,
           body,
@@ -466,20 +491,9 @@ export function gameScreen(ctx, params) {
       busyNotice();
       return;
     }
-    if (session && !sessionSaved && board.moves > 0) {
-      // A won attempt was already recorded as completed: recording it again
-      // would add the same session to the history as abandoned.
-      session.completed = false;
-      session.finishedAt = Date.now();
-      session.elapsedMs = Math.round(performance.now() - startedPerf);
-      session.moves = board.moves;
-      session.pushes = board.pushes;
-      session.undos = undos;
-      session.hintsUsed = hintsUsed;
-      session.solverAssisted = solverAssisted;
-      recordSession(session);
-      sessionSaved = true;
-    }
+    // A won attempt was already recorded as completed: this records only an
+    // attempt still open, so it is never added twice.
+    recordUnfinished();
     if (session) {
       session = {
         ...session,
@@ -520,14 +534,19 @@ export function gameScreen(ctx, params) {
       aiRenderer?.attach(aiBoard);
       aiPlayer?.reset();
     }
+    window.clearTimeout(winDialogTimer);
+    winDialogTimer = 0;
     stopReplay();
     stopAi();
     if (!pausedAt) {
       startAi();
     }
   };
+  // Set once the model gave up (too many unusable answers): later starts of the
+  // AI (after a pause or restart) use the solver instead of calling it again.
+  let llmGaveUp = false;
   const createAiPlayer = () =>
-    ctx.settings.openRouterKey
+    ctx.settings.openRouterKey && !llmGaveUp
       ? new LlmPlayer(
           {
             apiKey: ctx.settings.openRouterKey,
@@ -552,6 +571,10 @@ export function gameScreen(ctx, params) {
         setAiThinking(true);
         try {
           const aiMove = await aiPlayer.nextMove(aiBoard);
+          if (aiPlayer.gaveUp && !llmGaveUp) {
+            llmGaveUp = true;
+            toast(t("game.aiFallback"), 4200);
+          }
           if (aiMove && !finished && generation === aiGeneration) {
             const prevPlayer = aiBoard.player;
             const prevBoxes = aiBoard.boxes.slice();
@@ -646,6 +669,10 @@ export function gameScreen(ctx, params) {
     if (!finished) {
       finished = true;
       stopAi();
+      updateClock();
+      // The duel is lost now: record the attempt with the time it really took,
+      // not the time it is closed after the result dialog.
+      recordUnfinished();
       showModal({
         title: t("game.aiWon"),
         body: t("game.aiWonBody", { moves: t("count.moves", { count: aiBoard?.moves ?? 0 }) }),
@@ -698,6 +725,10 @@ export function gameScreen(ctx, params) {
     }
   };
   const applyHint = () => {
+    if (analysisTooLarge(board.width, board.height, board.targets)) {
+      toast(t("solver.tooLarge"));
+      return;
+    }
     const hint = findHintPush({
       width: board.width,
       height: board.height,
@@ -886,6 +917,11 @@ export function gameScreen(ctx, params) {
     icon("search"),
   );
   on(undoBtn, "click", () => {
+    if (finished) {
+      // The attempt is over and already recorded: undoing would leave an
+      // unsolved board that no longer accepts moves. Restart plays it again.
+      return;
+    }
     if (boardBusy()) {
       busyNotice();
       return;
@@ -897,6 +933,9 @@ export function gameScreen(ctx, params) {
     }
   });
   on(redoBtn, "click", () => {
+    if (finished) {
+      return;
+    }
     if (boardBusy()) {
       busyNotice();
       return;
@@ -1335,6 +1374,41 @@ export function gameScreen(ctx, params) {
     const base = Math.min((rect.width - 16) / board.width, (rect.height - 16) / board.height);
     return Math.max(4, base * zoom);
   };
+  /**
+   * Whether the player could ever stand on the cell: it is not a wall and it
+   * is connected to the player through floor, boxes ignored. Walls and the
+   * outside of the level fail this at once, so a tap there does not start
+   * the costly search for a path with pushes.
+   */
+  const reachableIgnoringBoxes = (cell) => {
+    if (cell < 0 || board.walls[cell] === 1) {
+      return false;
+    }
+    const seen = new Uint8Array(board.width * board.height);
+    const queue = [board.player];
+    seen[board.player] = 1;
+    for (let head = 0; head < queue.length; head++) {
+      const at = queue[head];
+      if (at === cell) {
+        return true;
+      }
+      const x = at % board.width;
+      const y = Math.floor(at / board.width);
+      for (let dir = 0; dir < 4; dir++) {
+        const nx = x + DX[dir];
+        const ny = y + DY[dir];
+        if (nx < 0 || ny < 0 || nx >= board.width || ny >= board.height) {
+          continue;
+        }
+        const next = ny * board.width + nx;
+        if (!seen[next] && board.walls[next] !== 1) {
+          seen[next] = 1;
+          queue.push(next);
+        }
+      }
+    }
+    return false;
+  };
   const onTapCell = (cell) => {
     if (board.boxIndexAt(cell) >= 0) {
       pushBoxToward(cell);
@@ -1344,6 +1418,9 @@ export function gameScreen(ctx, params) {
     if (path && path.length) {
       walkPath(path);
       return;
+    }
+    if (!reachableIgnoringBoxes(cell)) {
+      return; // a wall or outside the level
     }
     const pushPath = searchPathWithPushes(cell);
     if (pushPath && pushPath.length) {
@@ -1603,7 +1680,9 @@ export function gameScreen(ctx, params) {
   resizeObserver.observe(stage);
   const onOrientationChange = () => window.setTimeout(layout, 250);
   window.addEventListener("orientationchange", onOrientationChange);
-  session = {
+  // A playtest from the editor is not play: it leaves no session and no
+  // record (its id would be shared with a saved level of the same layout).
+  session = params.playtest ? null : {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     puzzleId: params.puzzleId ?? `local-${hashString(params.xsb)}`,
     collectionId: params.packId,
@@ -1758,17 +1837,8 @@ export function gameScreen(ctx, params) {
           aiMoves: aiBoard?.moves,
           aiPushes: aiBoard?.pushes,
         });
-      } else if (session && !sessionSaved && board.moves > 0) {
-        session.completed = false;
-        session.finishedAt = Date.now();
-        session.elapsedMs = Math.round(performance.now() - startedPerf);
-        session.moves = board.moves;
-        session.pushes = board.pushes;
-        session.undos = undos;
-        session.hintsUsed = hintsUsed;
-        session.solverAssisted = solverAssisted;
-        recordSession(session);
-        sessionSaved = true;
+      } else {
+        recordUnfinished();
       }
       window.clearInterval(clockInterval);
       stopAi();

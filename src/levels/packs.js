@@ -171,13 +171,21 @@ export function migrateProgress(catalog) {
   // real completion sets, and it was built from the wrong reading of the marks:
   // drop it and rebuild below. Records this migration wrote carry `migrated`,
   // so a second run (after a failed save) keeps them instead of redating them.
-  let changed = false;
   for (const [id, record] of Object.entries(records)) {
     if (record.completions > 0 && record.firstSolveAt == null && !record.migrated) {
       delete records[id];
-      changed = true;
     }
   }
+  // The evidence that decides an ambiguous mark is what the player really
+  // completed before this migration: never the records it adds below, or a
+  // run of marks such as [0, 1] would take the record made for one mark as
+  // proof for the next one and drop it.
+  const completedBefore = new Set(
+    Object.values(records)
+      .filter((record) => !record.migrated && (record.completions ?? 0) > 0)
+      .map((record) => record.puzzleId),
+  );
+  const solved = (entry) => !!entry && completedBefore.has(entry.puzzleId);
   let added = 0;
   for (const [packId, marks] of Object.entries(progress)) {
     if (!Array.isArray(marks)) {
@@ -195,12 +203,15 @@ export function migrateProgress(catalog) {
       const byIndex = entries.find((entry) => entry.index === mark) ?? null;
       // Only a completion is evidence: an abandoned attempt on the neighbour
       // says nothing about which level this mark belongs to.
-      const solved = (entry) => !!entry && (records[entry.puzzleId]?.completions ?? 0) > 0;
       const entry =
         byIndex && byIndex !== byPosition && solved(byIndex) && !solved(byPosition)
           ? byIndex
           : byPosition;
-      if (entry && !records[entry.puzzleId]) {
+      if (!entry) {
+        continue;
+      }
+      const existing = records[entry.puzzleId];
+      if (!existing) {
         records[entry.puzzleId] = {
           puzzleId: entry.puzzleId,
           collectionId: packId,
@@ -210,6 +221,13 @@ export function migrateProgress(catalog) {
           lastPlayedAt: Date.now(),
           migrated: true,
         };
+        added++;
+      } else if (!((existing.completions ?? 0) > 0)) {
+        // The level was played but its record holds only abandoned attempts:
+        // the mark says it was completed, so count that completion.
+        existing.completions = 1;
+        existing.attempts = Math.max(existing.attempts ?? 0, 1);
+        existing.migrated = true;
         added++;
       }
     }
