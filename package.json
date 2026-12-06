@@ -1,6 +1,6 @@
 {
   "name": "nekoban",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Sokoban starring Neko, the classic desktop cat, for phones and desktops, in English and Portuguese.",
