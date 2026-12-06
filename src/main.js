@@ -6,6 +6,8 @@ import "./input-mode.js"; // start tracking touch vs. keyboard and mouse from th
 import "./styles.css";
 import { App } from "./app.js";
 import { homeScreen } from "./screens/home.js";
+import { onStorageDegraded } from "./storage.js";
+import { toast } from "./ui.js";
 
 document.documentElement.lang = locale;
 document.querySelector('meta[name="description"]')?.setAttribute("content", t("meta.description"));
@@ -25,6 +27,12 @@ if (!appRoot) {
 
 document.getElementById("offline-launch")?.remove();
 const app = new App(appRoot);
+
+// Tell the player once when saving stops working, instead of losing progress
+// silently on the next reload.
+onStorageDegraded(() => {
+  toast(t("storage.degraded"), 8000);
+});
 
 const updateAppHeight = () => {
   document.documentElement.style.setProperty("--app-height", `${window.innerHeight}px`);

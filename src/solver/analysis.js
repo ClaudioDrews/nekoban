@@ -399,7 +399,14 @@ function greedyCost(cost, rows, cols) {
   return total;
 }
 
-export function estimateCost(ctx, boxes) {
+/**
+ * Lower bound on the pushes still needed, from the box-to-target assignment.
+ *
+ * With `withPenalty` it also adds a penalty for boxes wedged into tight spots.
+ * That steers the weighted search, but it makes the estimate inadmissible, so
+ * the optimal search (weight 1) must leave it off to stay optimal.
+ */
+export function estimateCost(ctx, boxes, withPenalty = true) {
   const { tables, walls, targets } = ctx;
   const goalCount = tables.goals.length;
   if (!boxes.length || !goalCount) {
@@ -441,8 +448,8 @@ export function estimateCost(ctx, boxes) {
     }
     estimate = greedy === lowerBound ? greedy : hungarianCost(matrix, boxes.length, goalCount);
   }
-  if (estimate >= INF) {
-    return INF;
+  if (estimate >= INF || !withPenalty) {
+    return estimate >= INF ? INF : estimate;
   }
   const { width, height } = tables;
   const boxSet = new Set(boxes);

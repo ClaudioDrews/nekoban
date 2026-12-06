@@ -263,8 +263,31 @@ export class App {
     showToast(message);
   }
 
-  async navigate(factory, options = {}) {
-    if (this.currentRoute && !options.replace) {
+  /**
+   * Mounts one screen at a time. A second navigation made while a screen is
+   * still loading waits for it, so two screens are never mounted together and
+   * the first one always gets destroyed.
+   */
+  enqueue(route, isBack = false) {
+    // A mount that failed must not take the navigations queued behind it down too.
+    const run = (this.pending ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => this.mount(route, isBack));
+    this.pending = run;
+    run
+      .finally(() => {
+        if (this.pending === run) {
+          this.pending = null;
+        }
+      })
+      .catch(() => {});
+    return run;
+  }
+
+  navigate(factory, options = {}) {
+    // While a screen is still loading, the current route is the one already
+    // on its way out: pushing it again would duplicate the history entry.
+    if (this.currentRoute && !options.replace && !this.pending) {
       // Remember which control was focused, to restore it on the way back.
       this.currentRoute.focusIndex = this.focusables().indexOf(document.activeElement);
       this.history.push(this.currentRoute);
@@ -275,23 +298,23 @@ export class App {
       subtitle: options.subtitle,
       showBack: this.history.length > 0,
     };
-    await this.mount(route);
+    return this.enqueue(route);
   }
 
-  async replace(factory, options = {}) {
+  replace(factory, options = {}) {
     const route = {
       factory,
       title: options.title ?? "",
       subtitle: options.subtitle,
       showBack: this.history.length > 0,
     };
-    await this.mount(route);
+    return this.enqueue(route);
   }
 
   back() {
     const route = this.history.pop();
     if (route) {
-      this.mount(route, true);
+      this.enqueue(route, true);
     }
   }
 

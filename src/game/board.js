@@ -46,7 +46,7 @@ export class Board {
     copy.moves = this.moves;
     copy.pushes = this.pushes;
     copy.history = this.history.slice();
-    copy.redoStack = [];
+    copy.redoStack = this.redoStack.slice();
     return copy;
   }
 
@@ -234,8 +234,9 @@ export class Board {
     const seen = new Uint8Array(this.width * this.height);
     const boxSet = new Set(this.boxes);
     const queue = [this.player];
-    for (seen[this.player] = 1; queue.length;) {
-      const cell = queue.shift();
+    let head = 0;
+    for (seen[this.player] = 1; head < queue.length;) {
+      const cell = queue[head++];
       const x = cell % this.width;
       const y = Math.floor(cell / this.width);
       for (let dir = 0; dir < 4; dir++) {

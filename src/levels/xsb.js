@@ -27,11 +27,20 @@ function trimCommonIndent(lines) {
 }
 
 export function parseLevel(name, rawLines) {
-  const lines = trimCommonIndent(
-    rawLines
-      .map((line) => line.replace(/\r/g, ""))
-      .filter((line) => line.trim().length > 0 || line.includes("#")),
-  );
+  // Blank lines around the level are dropped; blank lines inside it are kept,
+  // because they are real rows of the map (an empty corridor between two
+  // areas) and dropping them shifts every row below.
+  const raw = rawLines.map((line) => line.replace(/\r/g, ""));
+  const hasContent = (line) => line.trim().length > 0 || line.includes("#");
+  let first = 0;
+  let last = raw.length - 1;
+  while (first <= last && !hasContent(raw[first])) {
+    first++;
+  }
+  while (last >= first && !hasContent(raw[last])) {
+    last--;
+  }
+  const lines = trimCommonIndent(first <= last ? raw.slice(first, last + 1) : []);
   if (!lines.length) {
     throw new LevelParseError(t("xsb.empty"), name);
   }
@@ -101,10 +110,13 @@ export function levelToXsb(level) {
       const isWall = level.walls[cell] === 1;
       const isTarget = level.targets[cell] === 1;
       const isBox = boxSet.has(cell);
-      if (level.player === cell) {
-        row += isTarget ? "+" : "@";
-      } else if (isBox) {
+      if (isBox) {
+        // A box and the player on the same cell cannot be written in XSB. Keep
+        // the box: the result then fails to parse (no player) instead of
+        // silently losing a box.
         row += isTarget ? "*" : "$";
+      } else if (level.player === cell) {
+        row += isTarget ? "+" : "@";
       } else if (isWall) {
         row += "#";
       } else if (isTarget) {

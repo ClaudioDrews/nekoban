@@ -22,6 +22,14 @@ import {
 import { getProgress, getRecords, saveProgress } from "../storage.js";
 import { editorScreen } from "./editor.js";
 
+// A collection's grid is shown one page at a time: the biggest collections
+// hold a couple of thousand levels, and building every button at once costs a
+// long layout on a phone.
+const GRID_PAGE_SIZE = 240;
+// The page of each collection, kept while this screen is rebuilt so that
+// coming back from a level does not jump back to the first page.
+const packPages = new Map();
+
 export function levelsScreen(ctx, mode, initialPackId) {
   const root = el("div", {
     class: "scroll",
@@ -38,8 +46,6 @@ export function levelsScreen(ctx, mode, initialPackId) {
   };
   const content = el("div");
   root.append(content);
-  const progress = getProgress();
-  const records = getRecords();
   const sourceTabs = el("div", {
     class: "tabs",
   });
@@ -189,8 +195,10 @@ export function levelsScreen(ctx, mode, initialPackId) {
     );
     content.append(card);
     let results = [];
+    let catalog = null;
     try {
-      results = (await getCatalog()).search(query, {
+      catalog = await getCatalog();
+      results = catalog.search(query, {
         source: state.source === "custom" ? undefined : state.source,
         limit: 80,
       });
@@ -213,7 +221,26 @@ export function levelsScreen(ctx, mode, initialPackId) {
         );
         return;
       }
-      for (const hit of results) {
+      // `oi` is the position of the level in its collection, the same thing
+      // the grid and progress use; the catalog's entry index is 1-based.
+      const positionIn = (collectionId, puzzleId) => {
+        const position = catalog ? catalog.entriesOf(collectionId).findIndex((e) => e.puzzleId === puzzleId) : -1;
+        return position >= 0 ? position : 0;
+      };
+      const searchLevels = results.map((hit) => {
+        const rawName = hit.entry.name?.trim();
+        return {
+          x: hit.puzzle.layout,
+          n:
+            rawName && !/^\d+$/.test(rawName)
+              ? rawName
+              : t("common.numberedLevel", { number: hit.entry.index }),
+          puzzleId: hit.puzzle.id,
+          oi: positionIn(hit.collection.id, hit.puzzle.id),
+          packId: hit.collection.id,
+        };
+      });
+      results.forEach((hit, i) => {
         const btn = el("button", {
           class: "pack-row",
           type: "button",
@@ -221,8 +248,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
         const meta = el("div", {
           class: "meta",
         });
-        const rawName = hit.entry.name?.trim();
-        const name = rawName && !/^\d+$/.test(rawName) ? rawName : t("common.numberedLevel", { number: hit.entry.index + 1 });
+        const name = searchLevels[i].n;
         meta.append(
           el("strong", {
             text: name,
@@ -251,17 +277,19 @@ export function levelsScreen(ctx, mode, initialPackId) {
           }),
         );
         on(btn, "click", () => {
+          // So that "Next level" walks through the search results.
+          setSequence("search", searchLevels, i);
           play(
             hit.collection.id,
             hit.puzzle.layout,
             name,
-            hit.entry.index,
+            searchLevels[i].oi,
             packCount(hit.collection.id),
             hit.puzzle.id,
           );
         });
         card.append(btn);
-      }
+      });
     }
   };
   const packCount = (id) => {
@@ -321,13 +349,25 @@ export function levelsScreen(ctx, mode, initialPackId) {
       const grid = el("div", {
         class: "level-grid",
       });
+      const solvedCustom = customSolvedIds(custom, getProgress());
       custom.levels.forEach((lvl, i) => {
         const btn = el("button", {
-          class: "level-cell",
+          class: `level-cell${solvedCustom.has(lvl.id) ? " solved" : ""}`,
           type: "button",
           text: String(i + 1),
+          title: lvl.n,
         });
-        on(btn, "click", () => play(custom.id, lvl.x, lvl.n, i, custom.count));
+        on(btn, "click", () => {
+          setSequence(
+            custom.id,
+            custom.levels.map((item, index) => ({
+              ...item,
+              oi: index,
+            })),
+            i,
+          );
+          play(custom.id, lvl.x, lvl.n, i, custom.count, undefined, lvl.id);
+        });
         grid.append(btn);
       });
       content.append(grid);
@@ -444,27 +484,108 @@ export function levelsScreen(ctx, mode, initialPackId) {
         ),
       );
       await renderAbout(packInfo.id);
-      const solved = new Set(progress[packInfo.id] ?? []);
+      // Read the marks again: they may have changed since the screen was built.
+      const packRecords = getRecords();
+      // Legacy packs (used when the catalog is missing) have no puzzle id, so
+      // their marks are the positions kept in progress.
+      const legacySolved = new Set(
+        (getProgress()[packInfo.id] ?? []).filter((mark) => typeof mark === "number"),
+      );
+      const ordered = orderLevels(pack.levels);
+      const pageCount = Math.max(1, Math.ceil(ordered.length / GRID_PAGE_SIZE));
+      let page = Math.min(packPages.get(packInfo.id) ?? 0, pageCount - 1);
       const grid = el("div", {
         class: "level-grid",
       });
-      const ordered = orderLevels(pack.levels);
-      ordered.forEach((lvl, pos) => {
-        const isSolved = solved.has(lvl.oi) || (lvl.puzzleId ? !!records[lvl.puzzleId] : false);
-        const btn = el("button", {
-          class: `level-cell${isSolved ? " solved" : ""}`,
-          type: "button",
-          text: String(pos + 1),
-          title: lvl.n,
+      const pagers = [
+        el("div", {
+          class: "row between nk-pager",
+        }),
+        el("div", {
+          class: "row between nk-pager",
+        }),
+      ];
+      const renderPage = (scroll) => {
+        clear(grid);
+        const start = page * GRID_PAGE_SIZE;
+        ordered.slice(start, start + GRID_PAGE_SIZE).forEach((lvl, i) => {
+          const pos = start + i;
+          // Completion comes from the records, which know the puzzle. The
+          // numbers in progress are positions in the collection and are not
+          // reliable here: the catalog's own entry index is 1-based.
+          const isSolved = lvl.puzzleId
+            ? (packRecords[lvl.puzzleId]?.completions ?? 0) > 0
+            : legacySolved.has(lvl.oi);
+          const btn = el("button", {
+            class: `level-cell${isSolved ? " solved" : ""}`,
+            type: "button",
+            text: String(pos + 1),
+            title: lvl.n,
+          });
+          on(btn, "click", () => {
+            // The sequence spans the whole collection, so "next level"
+            // crosses page boundaries.
+            setSequence(packInfo.id, ordered, pos);
+            play(packInfo.id, lvl.x, lvl.n, lvl.oi, pack.count, lvl.puzzleId);
+          });
+          grid.append(btn);
         });
-        on(btn, "click", () => {
-          setSequence(packInfo.id, ordered, pos);
-          play(packInfo.id, lvl.x, lvl.n, lvl.oi, pack.count, lvl.puzzleId);
-        });
-        grid.append(btn);
-      });
+        packPages.set(packInfo.id, page);
+        for (const pager of pagers) {
+          clear(pager);
+          pager.style.display = pageCount > 1 ? "" : "none";
+          if (pageCount < 2) {
+            continue;
+          }
+          const prev = el("button", {
+            class: "btn nk-order",
+            type: "button",
+            text: t("levels.prevPage"),
+            disabled: page === 0,
+          });
+          on(prev, "click", () => {
+            if (page > 0) {
+              page -= 1;
+              renderPage(true);
+            }
+          });
+          const next = el("button", {
+            class: "btn nk-order",
+            type: "button",
+            text: t("levels.nextPage"),
+            disabled: page === pageCount - 1,
+          });
+          on(next, "click", () => {
+            if (page < pageCount - 1) {
+              page += 1;
+              renderPage(true);
+            }
+          });
+          pager.append(
+            prev,
+            el("span", {
+              class: "muted small",
+              text: t("levels.page", {
+                page: page + 1,
+                pages: pageCount,
+              }),
+            }),
+            next,
+          );
+        }
+        if (scroll) {
+          // A page change starts at the top of the grid, not wherever the
+          // button that was pressed happened to be.
+          grid.scrollIntoView({
+            block: "start",
+          });
+        }
+      };
+      renderPage(false);
       content.append(orderToggle(() => openPack(packInfo)));
+      content.append(pagers[0]);
       content.append(grid);
+      content.append(pagers[1]);
       content.append(
         el(
           "div",
@@ -636,7 +757,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
     card.append(list);
     content.append(card);
   };
-  const play = (packId, xsb, levelName, levelIndex, levelTotal, puzzleId) => {
+  const play = (packId, xsb, levelName, levelIndex, levelTotal, puzzleId, levelId) => {
     ctx.app.navigate(
       (screenCtx) =>
         import("./game.js").then((mod) =>
@@ -648,6 +769,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             levelTotal,
             mode,
             puzzleId,
+            levelId,
             levelPos: takePendingPosition(),
           }),
         ),
@@ -665,6 +787,10 @@ export function levelsScreen(ctx, mode, initialPackId) {
       const scores = puzzles.map((p) => p.boxes + p.width * 0.04 * p.height);
       order.sort((a, b) => scores[a] - scores[b] || a - b);
       const levels = [];
+      const positionIn = (collectionId, puzzleId) => {
+        const position = catalog.entriesOf(collectionId).findIndex((e) => e.puzzleId === puzzleId);
+        return position >= 0 ? position : 0;
+      };
       let first = -1;
       for (const i of order) {
         const puzzle = puzzles[i];
@@ -676,12 +802,13 @@ export function levelsScreen(ctx, mode, initialPackId) {
         const name =
           entry.name && !/^\d+$/.test(String(entry.name).trim())
             ? String(entry.name).trim()
-            : t("common.numberedLevel", { number: entry.index + 1 });
+            : t("common.numberedLevel", { number: entry.index });
         levels.push({
           x: puzzle.layout,
           n: name,
           puzzleId: puzzle.id,
-          oi: entry.index,
+          // Position in the collection, like the grid and progress use.
+          oi: positionIn(entry.collectionId, puzzle.id),
           packId: entry.collectionId,
         });
         if (first < 0 && (!records[puzzle.id] || !(records[puzzle.id].completions > 0))) {
@@ -750,11 +877,42 @@ export function levelsScreen(ctx, mode, initialPackId) {
   };
 }
 
-export function markSolved(packId, levelIndex) {
+/**
+ * Ids of the custom levels marked as completed. Progress used to store the
+ * position in the list, so older marks are converted to ids once; a mark whose
+ * level no longer exists is dropped.
+ */
+function customSolvedIds(pack, progress) {
+  const ids = new Set(pack.levels.map((lvl) => lvl.id));
+  const solved = new Set();
+  let changed = false;
+  for (const entry of progress[pack.id] ?? []) {
+    if (typeof entry === "string" && ids.has(entry)) {
+      solved.add(entry);
+    } else {
+      changed = true;
+      if (typeof entry === "number" && pack.levels[entry]) {
+        solved.add(pack.levels[entry].id);
+      }
+    }
+  }
+  if (changed) {
+    saveProgress({
+      ...progress,
+      [pack.id]: [...solved],
+    });
+  }
+  return solved;
+}
+
+export function markSolved(packId, levelIndex, levelId) {
   const progress = getProgress();
   const solved = progress[packId] ?? [];
-  if (!solved.includes(levelIndex)) {
-    solved.push(levelIndex);
+  // Custom levels are marked by their id, so deleting or reordering them does
+  // not move the marks; catalog levels keep their index in the collection.
+  const key = levelId ?? levelIndex;
+  if (!solved.includes(key)) {
+    solved.push(key);
     progress[packId] = solved;
     saveProgress(progress);
   }

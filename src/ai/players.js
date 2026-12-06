@@ -6,6 +6,7 @@ import { chatText } from "./openrouter.js";
 import { DUEL_INSTRUCTIONS, duelTurnPrompt } from "./prompts.js";
 import { DOWN, LEFT, RIGHT, UP } from "../core/directions.js";
 import { getSolver } from "../solver/client.js";
+import { findHintPush } from "../solver/hint.js";
 
 const DIR_BY_NAME = {
   u: UP,
@@ -60,6 +61,8 @@ export class SolverPlayer {
   plan = [];
   planIndex = 0;
   busy = false;
+  /** Earliest moment a new solve may be attempted after a failed one. */
+  retryAt = 0;
 
   constructor(skill = 3) {
     this.skill = skill;
@@ -68,6 +71,7 @@ export class SolverPlayer {
   reset() {
     this.plan = [];
     this.planIndex = 0;
+    this.retryAt = 0;
   }
 
   async nextMove(board) {
@@ -75,9 +79,12 @@ export class SolverPlayer {
       return null;
     }
     if (this.planIndex >= this.plan.length) {
+      if (Date.now() < this.retryAt) {
+        return null;
+      }
       this.busy = true;
       try {
-        const result = await getSolver().solve(
+        const result = await getSolver("ai").solve(
           {
             width: board.width,
             height: board.height,
@@ -92,8 +99,15 @@ export class SolverPlayer {
         );
         this.plan = result.solved ? result.solution.toLowerCase().split("") : [];
         this.planIndex = 0;
+        if (!this.plan.length) {
+          // No solution in time: take one push from the instant hint instead of
+          // standing still, and wait before trying the solver again.
+          this.plan = this.hintPlan(board);
+          this.retryAt = Date.now() + 2000;
+        }
       } catch {
         this.plan = [];
+        this.retryAt = Date.now() + 2000;
       } finally {
         this.busy = false;
       }
@@ -104,6 +118,9 @@ export class SolverPlayer {
     if (this.skill <= 1 && Math.random() < 0.35) {
       const options = legalMoves(board);
       if (options.length) {
+        // The plan was made for the position before this detour: drop it.
+        this.plan = [];
+        this.planIndex = 0;
         return {
           dir: options[Math.floor(Math.random() * options.length)],
           note: t("game.aiExploring"),
@@ -121,6 +138,23 @@ export class SolverPlayer {
       };
     }
   }
+
+  /** One push from the instant hint, as the walk to the pushing cell plus the push. */
+  hintPlan(board) {
+    const hint = findHintPush({
+      width: board.width,
+      height: board.height,
+      walls: board.walls,
+      targets: board.targets,
+      boxes: board.boxes,
+      player: board.player,
+    });
+    if (!hint) {
+      return [];
+    }
+    const path = board.pathTo(hint.standCell) ?? [];
+    return [...path, hint.dir].map((dir) => "urdl"[dir]);
+  }
 }
 
 function legalMoves(board) {
@@ -135,6 +169,7 @@ function legalMoves(board) {
 }
 
 export class LlmPlayer {
+  /** Earlier turns as { prompt, reply } pairs, oldest first. */
   history = [];
 
   constructor(config, skill = 3) {
@@ -150,26 +185,37 @@ export class LlmPlayer {
     const ascii = boardToAscii(board);
     const total = board.boxes.length;
     const onTarget = board.boxesOnTarget();
+    const prompt = duelTurnPrompt({ board: ascii, onTarget, total });
     const messages = [
       {
         role: "system",
         content: DUEL_INSTRUCTIONS,
       },
-      {
-        role: "user",
-        content: duelTurnPrompt({ board: ascii, onTarget, total }),
-      },
     ];
-    for (const msg of this.history.slice(-4)) {
-      messages.push(msg);
+    // Earlier turns as board/answer pairs, so each answer has the position it
+    // was made for, and the current board comes last.
+    for (const turn of this.history.slice(-4)) {
+      messages.push({
+        role: "user",
+        content: turn.prompt,
+      });
+      messages.push({
+        role: "assistant",
+        content: turn.reply,
+      });
     }
+    messages.push({
+      role: "user",
+      content: prompt,
+    });
     const reply = await chatText(messages, this.config, {
       temperature: this.skill >= 3 ? 0.2 : 0.8,
-      maxTokens: 40,
+      // Room for models that reason before answering; the reply itself is one letter.
+      maxTokens: 512,
     });
     this.history.push({
-      role: "assistant",
-      content: reply,
+      prompt,
+      reply,
     });
     const dir = parseDirection(reply);
     if (dir === null || !board.step(dir)) {

@@ -203,10 +203,9 @@ export function recordsScreen(ctx) {
       bestCard.append(list);
     }
     content.append(bestCard);
-    const mostTried = records
-      .filter((v) => v.completions > 0)
-      .sort((v, E) => E.attempts - v.attempts)
-      .slice(0, 10);
+    // Every level played, including the ones never completed: those are the
+    // ones the player struggled with.
+    const mostTried = records.sort((v, E) => E.attempts - v.attempts).slice(0, 10);
     if (mostTried.length) {
       const card = el("div", {
         class: "card",

@@ -4,6 +4,22 @@
  */
 import { t } from "../i18n/index.js";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
+const CHAT_TIMEOUT_MS = 60000;
+const IMAGE_TIMEOUT_MS = 120000;
+
+/** fetch that gives up after `timeoutMs`, so a stalled request cannot freeze the screen. */
+async function fetchWithTimeout(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class OpenRouterError extends Error {
   constructor(message, status) {
@@ -29,13 +45,19 @@ async function openRouterRequest(body, config) {
   }
   let res;
   try {
-    res = await fetch(OPENROUTER_CHAT_URL, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new OpenRouterError(t("openRouter.networkFailed"));
+    res = await fetchWithTimeout(
+      OPENROUTER_CHAT_URL,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      },
+      CHAT_TIMEOUT_MS,
+    );
+  } catch (err) {
+    throw new OpenRouterError(
+      err?.name === "AbortError" ? t("openRouter.timedOut") : t("openRouter.networkFailed"),
+    );
   }
   if (!res.ok) {
     let detail = "";
@@ -109,7 +131,14 @@ export async function generateImage(prompt, referenceImage, config) {
     if (url.startsWith("data:")) {
       return url;
     }
-    const res = await fetch(url);
+    let res;
+    try {
+      res = await fetchWithTimeout(url, {}, IMAGE_TIMEOUT_MS);
+    } catch {
+      // The image host may refuse cross-origin downloads; either way there is
+      // nothing to convert.
+      throw new OpenRouterError(t("openRouter.imageDownloadFailed"));
+    }
     if (!res.ok) {
       throw new OpenRouterError(t("openRouter.imageDownloadFailed"));
     }
@@ -167,21 +196,32 @@ export async function listModels(config) {
   if (!config.apiKey) {
     return [];
   }
-  const res = await fetch("https://openrouter.ai/api/v1/models", {
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      ...(config.referer
-        ? {
-            "HTTP-Referer": config.referer,
-          }
-        : {}),
-      ...(config.appTitle
-        ? {
-            "X-Title": config.appTitle,
-          }
-        : {}),
-    },
-  });
+  let res;
+  try {
+    res = await fetchWithTimeout(
+      "https://openrouter.ai/api/v1/models",
+      {
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`,
+          ...(config.referer
+            ? {
+                "HTTP-Referer": config.referer,
+              }
+            : {}),
+          ...(config.appTitle
+            ? {
+                "X-Title": config.appTitle,
+              }
+            : {}),
+        },
+      },
+      CHAT_TIMEOUT_MS,
+    );
+  } catch (err) {
+    throw new OpenRouterError(
+      err?.name === "AbortError" ? t("openRouter.timedOut") : t("openRouter.networkFailed"),
+    );
+  }
   if (!res.ok) {
     throw new OpenRouterError(t("openRouter.listFailed", { status: res.status }));
   }

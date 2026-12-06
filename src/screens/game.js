@@ -14,6 +14,7 @@ import { parseLevel } from "../levels/xsb.js";
 import { bumpCharacter } from "../render/character.js";
 import { Renderer } from "../render/renderer.js";
 import { showLevelInfo } from "./level-info.js";
+import { computeDeadSquares, hasFrozenBox } from "../solver/analysis.js";
 import { getSolver } from "../solver/client.js";
 import { findHintPush } from "../solver/hint.js";
 import { recordSession } from "../storage.js";
@@ -60,6 +61,42 @@ function hashString(text) {
 
 /** Bumped by every direct input; an auto-walk stops as soon as it changes. */
 let inputSeq = 0;
+
+/**
+ * A game left for the theme picker, kept so that coming back does not throw the
+ * position away. Only one is ever pending: opening any other game drops it.
+ */
+const resumedGames = new Map();
+
+/**
+ * The attempt of a game left for the theme picker. It is recorded only if the
+ * page goes away before the game is resumed, so a tab closed while the player
+ * is choosing a theme does not lose the attempt.
+ */
+let pendingThemeAttempt = null;
+let pagehideBound = false;
+
+function flushPendingThemeAttempt() {
+  const pending = pendingThemeAttempt;
+  pendingThemeAttempt = null;
+  if (pending) {
+    recordSession(pending.session);
+  }
+}
+
+function armPendingThemeAttempt(key, session) {
+  // An attempt left behind by an earlier trip is recorded before the new one.
+  flushPendingThemeAttempt();
+  pendingThemeAttempt = { key, session };
+  if (!pagehideBound) {
+    pagehideBound = true;
+    window.addEventListener("pagehide", flushPendingThemeAttempt);
+  }
+}
+
+function gameKey(params) {
+  return `${params.packId}|${params.levelIndex}|${params.puzzleId ?? ""}|${hashString(params.xsb)}`;
+}
 
 export function gameScreen(ctx, params) {
   const root = el("div", {
@@ -129,10 +166,18 @@ export function gameScreen(ctx, params) {
   let aiRenderer = null;
   let aiBoard = null;
   let aiHud = null;
+  let aiThinkingPill = null;
   if (params.mode === "ai") {
     aiCanvas = el("canvas");
     aiRenderer = new Renderer(aiCanvas);
     aiBoard = board.clone();
+    // Shown while the opponent is computing its move; the pill before it is
+    // the score, which only changes once the move lands.
+    aiThinkingPill = el("span", {
+      class: "hud-pill ai thinking",
+      text: t("game.aiThinking"),
+      "aria-live": "polite",
+    });
     aiHud = el(
       "div",
       {
@@ -146,6 +191,7 @@ export function gameScreen(ctx, params) {
         class: "hud-pill ai",
         text: t("count.shortMoves", { count: 0 }),
       }),
+      aiThinkingPill,
     );
     stage.append(
       canvas,
@@ -169,6 +215,49 @@ export function gameScreen(ctx, params) {
   let aiPlayer = null;
   let aiTimer = 0;
   let aiThinking = false;
+  // The HUD pill is the only sign the player gets that the opponent is still
+  // working. It waits a moment before showing: with a cached plan the opponent
+  // answers in milliseconds, and a pill that flashes is worse than none. Once
+  // shown it stays long enough to be read.
+  const THINKING_DELAY = 150;
+  const THINKING_MIN = 400;
+  let thinkingOnTimer = 0;
+  let thinkingOffTimer = 0;
+  const showAiThinking = () => {
+    if (!aiThinkingPill) {
+      return;
+    }
+    window.clearTimeout(thinkingOffTimer);
+    thinkingOffTimer = 0;
+    aiThinkingPill.classList.add("on");
+  };
+  const hideAiThinking = () => {
+    window.clearTimeout(thinkingOnTimer);
+    thinkingOnTimer = 0;
+    if (!aiThinkingPill?.classList.contains("on")) {
+      return; // it never appeared
+    }
+    window.clearTimeout(thinkingOffTimer);
+    thinkingOffTimer = window.setTimeout(() => {
+      thinkingOffTimer = 0;
+      aiThinkingPill?.classList.remove("on");
+    }, THINKING_MIN);
+  };
+  const setAiThinking = (on) => {
+    aiThinking = on;
+    if (!on) {
+      hideAiThinking();
+      return;
+    }
+    window.clearTimeout(thinkingOffTimer);
+    thinkingOffTimer = 0;
+    if (aiThinkingPill && !aiThinkingPill.classList.contains("on") && !thinkingOnTimer) {
+      thinkingOnTimer = window.setTimeout(() => {
+        thinkingOnTimer = 0;
+        showAiThinking();
+      }, THINKING_DELAY);
+    }
+  };
   let startedAt = Date.now();
   let finished = false;
   let solving = false;
@@ -244,7 +333,9 @@ export function gameScreen(ctx, params) {
     feedback("win");
     window.clearTimeout(replayTimer);
     stopAi();
-    markSolved(params.packId, params.levelIndex);
+    if (!params.playtest) {
+      markSolved(params.packId, params.levelIndex, params.levelId);
+    }
     if (session && !sessionSaved) {
       sessionSaved = true;
       session.completed = true;
@@ -369,6 +460,12 @@ export function gameScreen(ctx, params) {
     return true;
   };
   const restart = () => {
+    if (solving) {
+      // The board belongs to the search in progress; restarting would make the
+      // solution that arrives unusable.
+      busyNotice();
+      return;
+    }
     if (session && board.moves > 0) {
       session.completed = false;
       session.finishedAt = Date.now();
@@ -387,6 +484,7 @@ export function gameScreen(ctx, params) {
         id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
         startedAt: Date.now(),
         completed: false,
+        restarts: (session.restarts ?? 0) + 1,
       };
       sessionSaved = false;
       undos = 0;
@@ -407,6 +505,7 @@ export function gameScreen(ctx, params) {
     board.pushes = 0;
     finished = false;
     startedAt = Date.now();
+    startedPerf = performance.now();
     updateHud();
     renderer.attach(board);
     if (aiBoard) {
@@ -446,7 +545,7 @@ export function gameScreen(ctx, params) {
     const generation = ++aiGeneration;
     const tick = async () => {
       if (!destroyed && !finished && !!aiBoard && !aiThinking && generation === aiGeneration) {
-        aiThinking = true;
+        setAiThinking(true);
         try {
           const aiMove = await aiPlayer.nextMove(aiBoard);
           if (aiMove && !finished && generation === aiGeneration) {
@@ -489,13 +588,14 @@ export function gameScreen(ctx, params) {
           toast(t("game.aiMessage", { message }), 3200);
           return;
         } finally {
-          aiThinking = false;
+          setAiThinking(false);
         }
         if (!finished && generation === aiGeneration) {
           aiTimer = window.setTimeout(tick, 420);
         }
       } else if (aiThinking && !destroyed && !finished && generation === aiGeneration) {
         // A move from before a pause or restart is still being computed: wait for it.
+        showAiThinking();
         aiTimer = window.setTimeout(tick, 420);
       }
     };
@@ -507,7 +607,37 @@ export function gameScreen(ctx, params) {
       window.clearTimeout(aiTimer);
     }
     aiTimer = 0;
+    // The flag stays, so a new start waits for the move still in flight, but
+    // nothing is being computed on the player's behalf any more.
+    window.clearTimeout(thinkingOnTimer);
+    window.clearTimeout(thinkingOffTimer);
+    thinkingOnTimer = 0;
+    thinkingOffTimer = 0;
+    aiThinkingPill?.classList.remove("on");
   };
+  // A hidden tab keeps the clock and the opponent running on throttled timers,
+  // so both stop while the page is not visible. This sits after stopAi, which
+  // pauseClock calls, because the check below can run while the screen is
+  // still being built (a level opened in a background tab).
+  let hiddenPaused = false;
+  const onVisibilityChange = () => {
+    if (destroyed || finished) {
+      return;
+    }
+    if (document.hidden) {
+      if (pausedAt) {
+        return; // a dialog already holds the pause
+      }
+      hiddenPaused = pauseClock();
+    } else if (hiddenPaused) {
+      hiddenPaused = false;
+      resumeClock();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  if (document.hidden) {
+    onVisibilityChange();
+  }
   const onAiWin = () => {
     if (!finished) {
       finished = true;
@@ -564,7 +694,6 @@ export function gameScreen(ctx, params) {
     }
   };
   const applyHint = () => {
-    hintsUsed++;
     const hint = findHintPush({
       width: board.width,
       height: board.height,
@@ -577,6 +706,7 @@ export function gameScreen(ctx, params) {
       toast(t("game.noHint"));
       return;
     }
+    hintsUsed++;
     const path = board.pathTo(hint.standCell);
     if (path && path.length) {
       walkPath(path, () => {
@@ -588,10 +718,18 @@ export function gameScreen(ctx, params) {
       toast(t("game.hintApplied"));
     }
   };
+  const boardStateKey = () =>
+    `${board.moves}:${board.pushes}:${board.player}:${board.boxes.join(",")}`;
   const showSolution = async () => {
     solverAssisted = true;
+    const before = boardStateKey();
     const solution = await requestSolution();
     if (!solution || destroyed || finished || document.querySelector(".overlay")) {
+      return;
+    }
+    if (boardStateKey() !== before) {
+      // The board moved while the solver was working: the moves no longer fit.
+      toast(t("game.solutionStale"));
       return;
     }
     const pushCount = (solution.match(/[URDL]/g) ?? []).length;
@@ -650,28 +788,45 @@ export function gameScreen(ctx, params) {
     replayQueue = null;
   };
   const playNextReplayStep = () => {
-    if (!!replayQueue && !!replayQueue.length) {
-      replayTimer = window.setTimeout(() => {
-        if (destroyed || !replayQueue) {
-          return;
-        }
-        if (pausedAt) {
-          // Paused (pause menu, help, hidden tab): wait without moving.
-          playNextReplayStep();
-          return;
-        }
-        const dir = replayQueue.shift();
-        if (dir === undefined || finished) {
-          replayQueue = null;
-          return;
-        }
-        tryMove(dir);
-        if (replayQueue != null && replayQueue.length) {
-          playNextReplayStep();
-        }
-      }, 90);
+    if (!replayQueue || !replayQueue.length) {
+      return;
     }
+    const seq = inputSeq;
+    replayTimer = window.setTimeout(() => {
+      if (destroyed || !replayQueue) {
+        return;
+      }
+      if (seq !== inputSeq) {
+        // The player took over: stop instead of fighting their input.
+        stopReplay();
+        return;
+      }
+      if (pausedAt) {
+        // Paused (pause menu, help, hidden tab): wait without moving.
+        playNextReplayStep();
+        return;
+      }
+      const dir = replayQueue.shift();
+      if (dir === undefined || finished) {
+        stopReplay();
+        return;
+      }
+      if (!tryMove(dir)) {
+        // The board no longer matches the solution: stop here.
+        stopReplay();
+        return;
+      }
+      if (replayQueue && replayQueue.length) {
+        playNextReplayStep();
+      } else {
+        stopReplay();
+      }
+    }, 90);
   };
+  /** True while a search or a solution playback owns the board. */
+  const boardBusy = () => solving || !!replayQueue;
+  /** Say why an action was ignored, instead of dropping the key press. */
+  const busyNotice = () => toast(t("game.boardBusy"));
   const undoBtn = el(
     "button",
     {
@@ -727,13 +882,21 @@ export function gameScreen(ctx, params) {
     icon("search"),
   );
   on(undoBtn, "click", () => {
-    undos++;
+    if (boardBusy()) {
+      busyNotice();
+      return;
+    }
     if (board.undo()) {
+      undos++;
       renderer.sync(board);
       updateHud();
     }
   });
   on(redoBtn, "click", () => {
+    if (boardBusy()) {
+      busyNotice();
+      return;
+    }
     if (board.redo()) {
       renderer.sync(board);
       updateHud();
@@ -760,8 +923,20 @@ export function gameScreen(ctx, params) {
   labelButton(solveBtn);
   labelButton(zoomBtn, "0");
   on(restartBtn, "click", () => restart());
-  on(hintBtn, "click", () => applyHint());
-  on(solveBtn, "click", () => void showSolution());
+  on(hintBtn, "click", () => {
+    if (boardBusy()) {
+      busyNotice();
+    } else {
+      applyHint();
+    }
+  });
+  on(solveBtn, "click", () => {
+    if (boardBusy()) {
+      busyNotice();
+    } else {
+      void showSolution();
+    }
+  });
   on(zoomBtn, "click", () => renderer.resetView());
   bar.append(undoBtn, redoBtn, restartBtn, hintBtn, solveBtn, zoomBtn);
   const dpad = el("div", {
@@ -922,7 +1097,10 @@ export function gameScreen(ctx, params) {
     icon("info"),
   );
   on(levelsBtn, "click", () => ctx.app.back());
+  let preserveOnDestroy = false;
   on(themeBtn, "click", () => {
+    // The screen is rebuilt when the player comes back, so keep the position.
+    preserveOnDestroy = !finished;
     ctx.app.navigate((screenCtx) => themesScreen(screenCtx), {
       title: t("common.themes"),
     });
@@ -983,7 +1161,20 @@ export function gameScreen(ctx, params) {
       y: event.clientY - rect.top,
     };
   };
+  const releasePointer = (event) => {
+    if (canvas.hasPointerCapture?.(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  };
   on(canvas, "pointerdown", (event) => {
+    // Keep receiving this pointer even when it leaves the canvas: without the
+    // capture a release outside never reaches pointerup, its entry stays in
+    // pointers, and the next tap is read as a pinch.
+    try {
+      canvas.setPointerCapture?.(event.pointerId);
+    } catch {
+      // A pointer that is already gone cannot be captured.
+    }
     pointers.set(event.pointerId, localPoint(event));
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -1052,6 +1243,7 @@ export function gameScreen(ctx, params) {
     }
   });
   on(canvas, "pointerup", (event) => {
+    releasePointer(event);
     pointers.delete(event.pointerId);
     if (pointers.size < 2) {
       pinchDist = 0;
@@ -1067,6 +1259,7 @@ export function gameScreen(ctx, params) {
     drag = null;
   });
   on(canvas, "pointercancel", (event) => {
+    releasePointer(event);
     pointers.delete(event.pointerId);
     pinchDist = 0;
     drag = null;
@@ -1228,7 +1421,18 @@ export function gameScreen(ctx, params) {
     };
     stepOnce();
   };
+  /**
+   * Path to a cell that cannot be reached by walking alone, pushing boxes when
+   * needed. Pushes that would ruin the level (onto a dead square, or into a
+   * frozen group) are not considered.
+   */
   const searchPathWithPushes = (target) => {
+    const dead = computeDeadSquares(
+      board.width,
+      board.height,
+      board.walls,
+      board.targets,
+    ).deadSquare;
     const stateKey = (player, boxes) =>
       `${player}|${boxes
         .slice()
@@ -1244,8 +1448,8 @@ export function gameScreen(ctx, params) {
       },
     ];
     let steps = 0;
-    while (queue.length && steps++ < 40000) {
-      const node = queue.shift();
+    for (let head = 0; head < queue.length && steps++ < 40000; head++) {
+      const node = queue[head];
       if (node.player === target) {
         return node.path;
       }
@@ -1262,7 +1466,6 @@ export function gameScreen(ctx, params) {
         const next = ny * board.width + nx;
         const boxes = node.boxes.slice();
         const boxIndex = boxes.indexOf(next);
-        let playerAt = next;
         if (boxIndex >= 0) {
           const bx = nx + dx;
           const by = ny + dy;
@@ -1270,17 +1473,19 @@ export function gameScreen(ctx, params) {
             continue;
           }
           const boxTo = by * board.width + bx;
-          if (boxes.includes(boxTo)) {
+          if (boxes.includes(boxTo) || dead[boxTo]) {
             continue;
           }
           boxes[boxIndex] = boxTo;
-          playerAt = next;
+          if (hasFrozenBox(board.width, board.height, board.walls, board.targets, boxes)) {
+            continue;
+          }
         }
-        const key = stateKey(playerAt, boxes);
+        const key = stateKey(next, boxes);
         if (!seen.has(key)) {
           seen.add(key);
           queue.push({
-            player: playerAt,
+            player: next,
             boxes,
             path: [...node.path, dir],
           });
@@ -1392,7 +1597,8 @@ export function gameScreen(ctx, params) {
   };
   window.addEventListener("keydown", onKeyDown);
   resizeObserver.observe(stage);
-  window.addEventListener("orientationchange", () => setTimeout(layout, 250));
+  const onOrientationChange = () => window.setTimeout(layout, 250);
+  window.addEventListener("orientationchange", onOrientationChange);
   session = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     puzzleId: params.puzzleId ?? `local-${hashString(params.xsb)}`,
@@ -1407,6 +1613,35 @@ export function gameScreen(ctx, params) {
     solverAssisted: false,
     completed: false,
   };
+  // Coming back from the theme picker: put the position, the session and the
+  // clock back, without counting the time spent away.
+  const resumed = resumedGames.get(gameKey(params));
+  resumedGames.clear();
+  if (resumed) {
+    // Back in the game: its attempt is alive again, so it is no longer pending.
+    if (pendingThemeAttempt?.key === gameKey(params)) {
+      pendingThemeAttempt = null;
+    }
+    board.boxes = resumed.boxes;
+    board.player = resumed.player;
+    board.moves = resumed.moves;
+    board.pushes = resumed.pushes;
+    board.history = resumed.history;
+    board.redoStack = resumed.redoStack;
+    session = resumed.session;
+    sessionSaved = resumed.sessionSaved;
+    undos = resumed.undos;
+    hintsUsed = resumed.hintsUsed;
+    solverAssisted = resumed.solverAssisted;
+    startedAt += Date.now() - resumed.leftAt;
+    startedPerf += performance.now() - resumed.leftPerf;
+    if (aiBoard && resumed.aiBoxes) {
+      aiBoard.boxes = resumed.aiBoxes;
+      aiBoard.player = resumed.aiPlayer;
+      aiBoard.moves = resumed.aiMoves;
+      aiBoard.pushes = resumed.aiPushes;
+    }
+  }
   window.__sokoban = {
     state: () => ({
       width: board.width,
@@ -1426,6 +1661,9 @@ export function gameScreen(ctx, params) {
     `${(params.levelPos ?? params.levelIndex) + 1}/${params.levelTotal}`,
   );
   assets.then(({ image, character }) => {
+    if (destroyed) {
+      return;
+    }
     if (image) {
       renderer.setTheme(theme, image, character);
       if (aiRenderer) {
@@ -1466,10 +1704,48 @@ export function gameScreen(ctx, params) {
     onResume: resumeClock,
     destroy() {
       window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("resize", applyTouchControls);
+      window.removeEventListener("resize", measurePad);
+      window.removeEventListener("orientationchange", onOrientationChange);
       stopWatchingInput();
       destroyed = true;
-      if (session && !sessionSaved && board.moves > 0) {
+      if (preserveOnDestroy && !finished) {
+        // Left for the theme picker: hand the position over to the screen that
+        // will be built on the way back. The attempt is not recorded here, so
+        // that coming back does not count it twice; it is recorded if the page
+        // goes away before the game is resumed.
+        if (session && !sessionSaved && board.moves > 0) {
+          session.completed = false;
+          session.finishedAt = Date.now();
+          session.elapsedMs = Math.round(performance.now() - startedPerf);
+          session.moves = board.moves;
+          session.pushes = board.pushes;
+          session.undos = undos;
+          session.hintsUsed = hintsUsed;
+          session.solverAssisted = solverAssisted;
+          armPendingThemeAttempt(gameKey(params), session);
+        }
+        resumedGames.set(gameKey(params), {
+          leftAt: Date.now(),
+          leftPerf: performance.now(),
+          boxes: board.boxes.slice(),
+          player: board.player,
+          moves: board.moves,
+          pushes: board.pushes,
+          history: board.history.slice(),
+          redoStack: board.redoStack.slice(),
+          session,
+          sessionSaved,
+          undos,
+          hintsUsed,
+          solverAssisted,
+          aiBoxes: aiBoard?.boxes.slice(),
+          aiPlayer: aiBoard?.player,
+          aiMoves: aiBoard?.moves,
+          aiPushes: aiBoard?.pushes,
+        });
+      } else if (session && !sessionSaved && board.moves > 0) {
         session.completed = false;
         session.finishedAt = Date.now();
         session.elapsedMs = Math.round(performance.now() - startedPerf);

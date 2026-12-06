@@ -124,6 +124,7 @@ export function nextLevelParams(params) {
     levelPos: pos,
     levelTotal: seq.levels.length,
     puzzleId: lvl.puzzleId,
+    levelId: lvl.id,
   };
 }
 

@@ -460,6 +460,8 @@ export function editorScreen(ctx, levelId) {
             levelIndex: 0,
             levelTotal: 1,
             mode: "solo",
+            // A playtest must not mark the first saved level as completed.
+            playtest: true,
           }),
         ),
       {

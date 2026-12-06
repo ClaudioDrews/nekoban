@@ -5,7 +5,7 @@ import { t } from "../i18n/index.js";
 import { OpenRouterError, listModels } from "../ai/openrouter.js";
 import { el, on } from "../dom.js";
 import { icon } from "../icons.js";
-import { getProgress, saveProgress } from "../storage.js";
+import { clearProgress, getProgress } from "../storage.js";
 import { showModal, toast } from "../ui.js";
 
 export function settingsScreen(ctx) {
@@ -364,8 +364,16 @@ export function settingsScreen(ctx) {
   });
   sideRow.append(sideSelect);
   gameCard.append(sideRow);
-  const progress = getProgress();
-  const solvedCount = Object.values(progress).reduce((sum, list) => sum + list.length, 0);
+  const progressSummary = (progress) =>
+    t("settings.progressSummary", {
+      levels: t("count.completedLevels", {
+        count: Object.values(progress).reduce((sum, list) => sum + list.length, 0),
+      }),
+      collections: t("count.collections", { count: Object.keys(progress).length }),
+    });
+  const summary = el("p", {
+    text: progressSummary(getProgress()),
+  });
   const progressCard = el(
     "div",
     {
@@ -374,12 +382,7 @@ export function settingsScreen(ctx) {
     el("h2", {
       text: t("settings.progress"),
     }),
-    el("p", {
-      text: t("settings.progressSummary", {
-        levels: t("count.completedLevels", { count: solvedCount }),
-        collections: t("count.collections", { count: Object.keys(progress).length }),
-      }),
-    }),
+    summary,
   );
   const clearBtn = el(
     "button",
@@ -404,7 +407,8 @@ export function settingsScreen(ctx) {
           label: t("settings.clear"),
           danger: true,
           onClick: () => {
-            saveProgress({});
+            clearProgress();
+            summary.textContent = progressSummary({});
             toast(t("settings.progressCleared"));
           },
         },

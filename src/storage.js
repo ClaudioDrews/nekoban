@@ -17,57 +17,123 @@ function probeLocalStorage() {
 
 const hasLocalStorage = probeLocalStorage();
 const memoryStore = new Map();
+/**
+ * Keys whose last write to localStorage failed (quota, private mode). Only
+ * those keys live in memoryStore, so a big value that does not fit does not
+ * take the small ones down with it: everything else keeps being saved, and a
+ * failed key is tried again on its next write.
+ */
+const failedKeys = new Set();
+let degradedListener = null;
+let warned = false;
+
+function warnDegraded() {
+  if (warned) {
+    return;
+  }
+  warned = true;
+  degradedListener?.();
+}
+
+/**
+ * Registers the function called once when saving to localStorage starts
+ * failing. Called right away when it was already failing at start-up.
+ */
+export function onStorageDegraded(listener) {
+  degradedListener = listener;
+  if (!hasLocalStorage || failedKeys.size) {
+    listener?.();
+  }
+}
+
+/** Whether some data is currently only in memory (lost on reload). */
+export function storageDegraded() {
+  return !hasLocalStorage || failedKeys.size > 0;
+}
 
 const storage = {
   get(key, fallback) {
-    try {
-      const raw = hasLocalStorage
-        ? localStorage.getItem(STORAGE_PREFIX + key)
-        : (memoryStore.get(STORAGE_PREFIX + key) ?? null);
-      if (raw == null) {
-        return fallback;
-      } else {
-        return JSON.parse(raw);
+    const fullKey = STORAGE_PREFIX + key;
+    let raw = null;
+    if (hasLocalStorage && !failedKeys.has(fullKey)) {
+      try {
+        raw = localStorage.getItem(fullKey);
+      } catch {
+        raw = null;
       }
+    }
+    if (raw == null) {
+      // Either the key failed to save, or localStorage has nothing for it.
+      raw = memoryStore.get(fullKey) ?? null;
+    }
+    if (raw == null) {
+      return fallback;
+    }
+    try {
+      return JSON.parse(raw);
     } catch {
       return fallback;
     }
   },
   set(key, value) {
     const json = JSON.stringify(value);
-    try {
-      if (hasLocalStorage) {
-        localStorage.setItem(STORAGE_PREFIX + key, json);
-      } else {
-        memoryStore.set(STORAGE_PREFIX + key, json);
+    const fullKey = STORAGE_PREFIX + key;
+    if (hasLocalStorage) {
+      try {
+        localStorage.setItem(fullKey, json);
+        // Saved again: the copy kept in memory is older, so drop it.
+        failedKeys.delete(fullKey);
+        memoryStore.delete(fullKey);
+        return;
+      } catch {
+        failedKeys.add(fullKey);
+        warnDegraded();
       }
-    } catch {
-      memoryStore.set(STORAGE_PREFIX + key, json);
     }
+    memoryStore.set(fullKey, json);
   },
   remove(key) {
+    const fullKey = STORAGE_PREFIX + key;
     try {
       if (hasLocalStorage) {
-        localStorage.removeItem(STORAGE_PREFIX + key);
+        localStorage.removeItem(fullKey);
       }
     } catch {}
-    memoryStore.delete(STORAGE_PREFIX + key);
+    memoryStore.delete(fullKey);
+    failedKeys.delete(fullKey);
   },
   keys() {
-    const keys = [];
+    const keys = new Set();
     try {
       if (hasLocalStorage) {
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
           if (key && key.startsWith(STORAGE_PREFIX)) {
-            keys.push(key.slice(STORAGE_PREFIX.length));
+            keys.add(key.slice(STORAGE_PREFIX.length));
           }
         }
       }
     } catch {}
-    return keys;
+    for (const key of memoryStore.keys()) {
+      if (key.startsWith(STORAGE_PREFIX)) {
+        keys.add(key.slice(STORAGE_PREFIX.length));
+      }
+    }
+    return [...keys];
   },
 };
+
+/**
+ * One-off markers, kept apart from the data they describe: a migration writes
+ * its marker when it finishes, so it never runs twice.
+ */
+export function getMarker(name) {
+  return storage.get("marker:" + name, null);
+}
+
+export function setMarker(name, value = true) {
+  storage.set("marker:" + name, value);
+}
 
 const DEFAULT_SETTINGS = {
   themeId: "classic",
@@ -118,6 +184,16 @@ export function saveRecords(records) {
   storage.set("records", records);
 }
 
+/**
+ * Clears everything about play: completion marks, records and the session
+ * history. Settings, custom levels and custom themes are kept.
+ */
+export function clearProgress() {
+  storage.set("progress", {});
+  storage.set("records", {});
+  storage.set("sessions", []);
+}
+
 export function recordSession(session) {
   const sessions = getSessions();
   sessions.push(session);
@@ -137,17 +213,22 @@ export function recordSession(session) {
   record.lastPlayedAt = session.startedAt;
   if (session.completed) {
     record.completions++;
-    if (
-      session.elapsedMs != null &&
-      (record.bestTimeMs == null || session.elapsedMs < record.bestTimeMs)
-    ) {
-      record.bestTimeMs = session.elapsedMs;
-    }
-    if (record.bestMoves == null || session.moves < record.bestMoves) {
-      record.bestMoves = session.moves;
-    }
-    if (record.bestPushes == null || session.pushes < record.bestPushes) {
-      record.bestPushes = session.pushes;
+    // Best marks are for unaided play: a run that used the solver or hints
+    // still counts as a completion, but never becomes the record.
+    const unaided = !session.solverAssisted && !(session.hintsUsed > 0);
+    if (unaided) {
+      if (
+        session.elapsedMs != null &&
+        (record.bestTimeMs == null || session.elapsedMs < record.bestTimeMs)
+      ) {
+        record.bestTimeMs = session.elapsedMs;
+      }
+      if (record.bestMoves == null || session.moves < record.bestMoves) {
+        record.bestMoves = session.moves;
+      }
+      if (record.bestPushes == null || session.pushes < record.bestPushes) {
+        record.bestPushes = session.pushes;
+      }
     }
     if (record.firstSolveAt == null) {
       record.firstSolveAt = session.finishedAt ?? session.startedAt;

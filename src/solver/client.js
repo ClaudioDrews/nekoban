@@ -60,6 +60,7 @@ class SolverClient {
         id,
         level,
         timeLimitMs: options.timeLimitMs,
+        weight: options.weight,
       };
       this.worker.postMessage(msg);
     });
@@ -79,9 +80,27 @@ class SolverClient {
   }
 }
 
-let solverClient = null;
+const clients = new Map();
 
-export function getSolver() {
-  solverClient ||= new SolverClient();
-  return solverClient;
+/**
+ * Solver client for a role: "main" for hints and solutions, "ai" for the duel
+ * opponent. Each role gets its own worker, so a long search by one of them does
+ * not hold up the other.
+ */
+export function getSolver(role = "main") {
+  let client = clients.get(role);
+  if (!client) {
+    client = new SolverClient();
+    clients.set(role, client);
+  }
+  return client;
+}
+
+/** Stops the worker of a role; the next getSolver(role) starts a fresh one. */
+export function disposeSolver(role = "main") {
+  const client = clients.get(role);
+  if (client) {
+    clients.delete(role);
+    client.dispose();
+  }
 }

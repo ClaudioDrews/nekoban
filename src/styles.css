@@ -1140,10 +1140,30 @@ button {
   font-size: 13px;
   padding: 8px 12px;
 }
+
+.nk-pager {
+  margin: 10px 0;
+}
+
+/* The opponent's thinking pill in the duel HUD: hidden until the AI is
+   computing a move. */
+.hud-pill.thinking {
+  display: none;
+}
+.hud-pill.thinking.on {
+  display: inline-block;
+  animation: nk-pulse 1.1s ease-in-out infinite;
+}
+@keyframes nk-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .modal,
   .overlay,
-  .level-cell {
+  .level-cell,
+  .hud-pill.thinking.on {
     animation: none;
   }
 }

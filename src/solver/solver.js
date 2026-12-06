@@ -13,6 +13,8 @@ import {
   lacksPerfectMatching,
 } from "./analysis.js";
 
+const HEURISTIC_CACHE_LIMIT = 200000;
+
 class NodeHeap {
   items = [];
 
@@ -93,12 +95,20 @@ export class Solver {
   visited;
   reachableBuf;
   queue;
+  walkPrev;
+  walkPrevDir;
+  walkSeen;
+  walkOccupied;
+  walkQueue;
   sortedScratch = [];
+  /** Penalty terms in the estimate: on for the weighted search, off for weight 1. */
+  usePenalty = true;
 
   solve(level, options = {}) {
     const timeLimitMs = options.timeLimitMs ?? 10000;
     const nodeLimit = options.nodeLimit ?? 400000;
     this.weight = options.weight ?? 1;
+    this.usePenalty = this.weight !== 1;
     const onProgress = options.onProgress;
     this.level = level;
     this.width = level.width;
@@ -115,6 +125,11 @@ export class Solver {
     this.visited = new Uint8Array(this.cells);
     this.reachableBuf = new Uint8Array(this.cells);
     this.queue = new Int32Array(this.cells);
+    this.walkPrev = new Int32Array(this.cells);
+    this.walkPrevDir = new Int8Array(this.cells);
+    this.walkSeen = new Uint8Array(this.cells);
+    this.walkOccupied = new Uint8Array(this.cells);
+    this.walkQueue = new Int32Array(this.cells);
     const goals = [];
     for (let i = 0; i < level.targets.length; i++) {
       if (level.targets[i]) {
@@ -222,6 +237,11 @@ export class Solver {
     }
     pushes.reverse();
     const replayed = this.replay(pushes);
+    if (!replayed) {
+      // The search reached a solved position whose pushes cannot be replayed:
+      // report a failure instead of handing back an incomplete move list.
+      return this.failure("solver.replayFailed");
+    }
     return {
       solved: true,
       solution: replayed.lurd,
@@ -232,11 +252,12 @@ export class Solver {
     };
   }
 
+  /** Replays the pushes as moves; null when they do not lead to a solved board. */
   replay(pushes) {
     const level = this.level;
     const walls = level.walls;
     const width = level.width;
-    let boxes = level.boxes.slice();
+    const boxes = level.boxes.slice();
     let player = level.player;
     let lurd = "";
     let moves = 0;
@@ -245,27 +266,30 @@ export class Solver {
     for (const push of pushes) {
       const boxIndex = boxes.indexOf(push.boxCell);
       if (boxIndex < 0) {
-        continue;
+        return null;
       }
       const dir = push.dir;
       const dx = DX[dir];
       const dy = DY[dir];
       const bx = push.boxCell % width;
       const by = Math.floor(push.boxCell / width);
-      const standX = bx - dx;
-      const standCell = (by - dy) * width + standX;
+      const standCell = (by - dy) * width + (bx - dx);
       const path = this.walkPath(player, standCell, boxes, width, blocked);
-      if (path !== null) {
-        for (const step of path) {
-          lurd += "urdl"[step];
-          player += DY[step] * width + DX[step];
-          moves++;
-        }
-        lurd += "URDL"[dir];
-        boxes[boxIndex] = (by + dy) * width + (bx + dx);
-        player = push.boxCell;
+      if (path === null) {
+        return null;
+      }
+      for (const step of path) {
+        lurd += "urdl"[step];
+        player += DY[step] * width + DX[step];
         moves++;
       }
+      lurd += "URDL"[dir];
+      boxes[boxIndex] = (by + dy) * width + (bx + dx);
+      player = push.boxCell;
+      moves++;
+    }
+    if (!this.isSolved(boxes)) {
+      return null;
     }
     return {
       lurd,
@@ -273,18 +297,32 @@ export class Solver {
     };
   }
 
+  /**
+   * Shortest walk from one cell to another without touching a box. Only called
+   * from replay(), one push at a time, so it reuses its buffers.
+   */
   walkPath(from, to, boxes, width, blocked) {
     if (from === to) {
       return [];
     }
-    const cells = this.cells;
-    const prev = new Int32Array(cells).fill(-1);
-    const prevDir = new Int8Array(cells).fill(-1);
-    const seen = new Uint8Array(cells);
-    const queue = [from];
+    const prev = this.walkPrev;
+    const prevDir = this.walkPrevDir;
+    const seen = this.walkSeen;
+    const occupied = this.walkOccupied;
+    const queue = this.walkQueue;
+    prev.fill(-1);
+    prevDir.fill(-1);
+    seen.fill(0);
+    occupied.fill(0);
+    for (const cell of boxes) {
+      occupied[cell] = 1;
+    }
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = from;
     seen[from] = 1;
-    for (let qi = 0; qi < queue.length; qi++) {
-      const cell = queue[qi];
+    while (head < tail) {
+      const cell = queue[head++];
       const x = cell % width;
       const y = Math.floor(cell / width);
       for (let dir = 0; dir < 4; dir++) {
@@ -294,7 +332,7 @@ export class Solver {
           continue;
         }
         const next = ny * width + nx;
-        if (!seen[next] && !boxes.includes(next)) {
+        if (!seen[next] && !occupied[next]) {
           seen[next] = 1;
           prev[next] = cell;
           prevDir[next] = dir;
@@ -308,7 +346,7 @@ export class Solver {
             path.reverse();
             return path;
           }
-          queue.push(next);
+          queue[tail++] = next;
         }
       }
     }
@@ -488,7 +526,8 @@ export class Solver {
       sorted.push(b);
     }
     sorted.sort((a, b) => a - b);
-    return String.fromCharCode.apply(null, sorted);
+    // fromCharCode would truncate each cell to 16 bits and make keys collide.
+    return String.fromCodePoint.apply(null, sorted);
   }
 
   stateKey(player, boxes) {
@@ -501,7 +540,11 @@ export class Solver {
     if (cached !== undefined) {
       return cached;
     }
-    const h = estimateCost(this.ctx, boxes);
+    const h = estimateCost(this.ctx, boxes, this.usePenalty);
+    if (this.heuristicCache.size >= HEURISTIC_CACHE_LIMIT) {
+      // The cache only pays off inside a local window of the search.
+      this.heuristicCache.clear();
+    }
     this.heuristicCache.set(key, h);
     return h;
   }

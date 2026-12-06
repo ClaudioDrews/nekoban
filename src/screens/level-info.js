@@ -281,7 +281,7 @@ export async function showLevelInfo(app, level) {
               text: `${occ.collection.name} (${sourceName(occ.collection.source)}): `,
             }),
             el("span", {
-              text: t("common.numberedLevel", { number: occ.index + 1 }) + (occ.name ? ` (${occ.name})` : ""),
+              text: t("common.numberedLevel", { number: occ.index }) + (occ.name ? ` (${occ.name})` : ""),
             }),
           ),
         );

@@ -4,7 +4,7 @@
  */
 import { t } from "../i18n/index.js";
 import { loadCatalog } from "../catalog/load.js";
-import { getCustomLevels, getProgress, getRecords, saveRecords } from "../storage.js";
+import { getCustomLevels, getMarker, getProgress, getRecords, saveRecords, setMarker } from "../storage.js";
 
 const legacyPacks = new Map();
 const loadedScripts = new Set();
@@ -125,6 +125,7 @@ export async function loadPack(id) {
 
 export function customPack() {
   const levels = getCustomLevels().map((lvl) => ({
+    id: lvl.id,
     n: lvl.name,
     x: lvl.xsb,
   }));
@@ -148,22 +149,59 @@ function resolveUrl(url) {
   }
 }
 
+const PROGRESS_MIGRATION = "progress-to-records";
+
+/**
+ * Turns the old completion marks into records, once.
+ *
+ * Progress used to store two different things in the same list: the grid
+ * stored the position of the level in the collection (starting at 0), while
+ * search and the Journey stored the catalog's entry index (starting at 1).
+ * Each mark is therefore read both ways and the reading backed by a real
+ * record wins; with no record to tell them apart, the grid's position is the
+ * one kept, because that is where nearly every mark comes from.
+ */
 export function migrateProgress(catalog) {
-  const progress = getProgress();
-  const packIds = Object.keys(progress);
-  if (!packIds.length) {
+  if (getMarker(PROGRESS_MIGRATION)) {
     return 0;
   }
+  const progress = getProgress();
   const records = getRecords();
+  // A record written by the earlier migration has no firstSolveAt, which every
+  // real completion sets, and it was built from the wrong reading of the marks:
+  // drop it and rebuild below.
+  let changed = false;
+  for (const [id, record] of Object.entries(records)) {
+    if (record.completions > 0 && record.firstSolveAt == null) {
+      delete records[id];
+      changed = true;
+    }
+  }
   let added = 0;
-  for (const packId of packIds) {
-    for (const index of progress[packId]) {
-      const entry = catalog.entriesOf(packId).find((e) => e.index === index);
-      if (!!entry && !records[entry.puzzleId]) {
+  for (const [packId, marks] of Object.entries(progress)) {
+    if (!Array.isArray(marks)) {
+      continue;
+    }
+    const entries = catalog.entriesOf(packId);
+    if (!entries.length) {
+      continue;
+    }
+    for (const mark of marks) {
+      if (typeof mark !== "number") {
+        continue; // custom levels are marked by id
+      }
+      const byPosition = entries[mark] ?? null;
+      const byIndex = entries.find((entry) => entry.index === mark) ?? null;
+      const played = (entry) => !!entry && !!records[entry.puzzleId];
+      const entry =
+        byIndex && byIndex !== byPosition && played(byIndex) && !played(byPosition)
+          ? byIndex
+          : byPosition;
+      if (entry && !records[entry.puzzleId]) {
         records[entry.puzzleId] = {
           puzzleId: entry.puzzleId,
           collectionId: packId,
-          levelName: entry.name ?? String(index),
+          levelName: entry.name ?? String(entry.index),
           attempts: 1,
           completions: 1,
           lastPlayedAt: Date.now(),
@@ -172,8 +210,9 @@ export function migrateProgress(catalog) {
       }
     }
   }
-  if (added) {
+  if (added || changed) {
     saveRecords(records);
   }
+  setMarker(PROGRESS_MIGRATION, Date.now());
   return added;
 }
