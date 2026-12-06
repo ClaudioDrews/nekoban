@@ -7,17 +7,30 @@ const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 const CHAT_TIMEOUT_MS = 60000;
 const IMAGE_TIMEOUT_MS = 120000;
 
-/** fetch that gives up after `timeoutMs`, so a stalled request cannot freeze the screen. */
+/**
+ * fetch that gives up after `timeoutMs`, so a stalled request cannot freeze the
+ * screen. The deadline covers the body as well: it is cleared once the body has
+ * been read, or when `done()` is called for a response nobody reads.
+ */
 async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const done = () => clearTimeout(timer);
   try {
-    return await fetch(url, {
+    const res = await fetch(url, {
       ...options,
       signal: controller.signal,
     });
-  } finally {
-    clearTimeout(timer);
+    return {
+      ok: res.ok,
+      status: res.status,
+      done,
+      json: () => res.json().finally(done),
+      blob: () => res.blob().finally(done),
+    };
+  } catch (err) {
+    done();
+    throw err;
   }
 }
 
@@ -67,7 +80,14 @@ async function openRouterRequest(body, config) {
     } catch {}
     throw new OpenRouterError(detail || t("openRouter.httpError", { status: res.status }), res.status);
   }
-  return res.json();
+  try {
+    return await res.json();
+  } catch (err) {
+    // The body stalled: the deadline above aborts the read.
+    throw new OpenRouterError(
+      err?.name === "AbortError" ? t("openRouter.timedOut") : t("openRouter.networkFailed"),
+    );
+  }
 }
 
 export async function chatText(messages, config, options = {}) {
@@ -140,9 +160,16 @@ export async function generateImage(prompt, referenceImage, config) {
       throw new OpenRouterError(t("openRouter.imageDownloadFailed"));
     }
     if (!res.ok) {
+      res.done();
       throw new OpenRouterError(t("openRouter.imageDownloadFailed"));
     }
-    const blob = await res.blob();
+    let blob;
+    try {
+      blob = await res.blob();
+    } catch {
+      // The download stalled past the deadline.
+      throw new OpenRouterError(t("openRouter.imageDownloadFailed"));
+    }
     return await blobToDataUrl(blob);
   }
   const text = typeof message?.content == "string" ? message.content : "";
@@ -223,9 +250,17 @@ export async function listModels(config) {
     );
   }
   if (!res.ok) {
+    res.done();
     throw new OpenRouterError(t("openRouter.listFailed", { status: res.status }));
   }
-  const data = await res.json();
+  let data;
+  try {
+    data = await res.json();
+  } catch (err) {
+    throw new OpenRouterError(
+      err?.name === "AbortError" ? t("openRouter.timedOut") : t("openRouter.networkFailed"),
+    );
+  }
   return (data?.data ?? []).map((m) => {
     return {
       id: m.id,

@@ -158,8 +158,8 @@ const PROGRESS_MIGRATION = "progress-to-records";
  * stored the position of the level in the collection (starting at 0), while
  * search and the Journey stored the catalog's entry index (starting at 1).
  * Each mark is therefore read both ways and the reading backed by a real
- * record wins; with no record to tell them apart, the grid's position is the
- * one kept, because that is where nearly every mark comes from.
+ * completion wins; with no completion to tell them apart, the grid's position
+ * is the one kept, because that is where nearly every mark comes from.
  */
 export function migrateProgress(catalog) {
   if (getMarker(PROGRESS_MIGRATION)) {
@@ -169,10 +169,11 @@ export function migrateProgress(catalog) {
   const records = getRecords();
   // A record written by the earlier migration has no firstSolveAt, which every
   // real completion sets, and it was built from the wrong reading of the marks:
-  // drop it and rebuild below.
+  // drop it and rebuild below. Records this migration wrote carry `migrated`,
+  // so a second run (after a failed save) keeps them instead of redating them.
   let changed = false;
   for (const [id, record] of Object.entries(records)) {
-    if (record.completions > 0 && record.firstSolveAt == null) {
+    if (record.completions > 0 && record.firstSolveAt == null && !record.migrated) {
       delete records[id];
       changed = true;
     }
@@ -192,9 +193,11 @@ export function migrateProgress(catalog) {
       }
       const byPosition = entries[mark] ?? null;
       const byIndex = entries.find((entry) => entry.index === mark) ?? null;
-      const played = (entry) => !!entry && !!records[entry.puzzleId];
+      // Only a completion is evidence: an abandoned attempt on the neighbour
+      // says nothing about which level this mark belongs to.
+      const solved = (entry) => !!entry && (records[entry.puzzleId]?.completions ?? 0) > 0;
       const entry =
-        byIndex && byIndex !== byPosition && played(byIndex) && !played(byPosition)
+        byIndex && byIndex !== byPosition && solved(byIndex) && !solved(byPosition)
           ? byIndex
           : byPosition;
       if (entry && !records[entry.puzzleId]) {
@@ -205,14 +208,17 @@ export function migrateProgress(catalog) {
           attempts: 1,
           completions: 1,
           lastPlayedAt: Date.now(),
+          migrated: true,
         };
         added++;
       }
     }
   }
-  if (added || changed) {
-    saveRecords(records);
+  // Written even when nothing changed, so that a previous run whose save
+  // failed is persisted now; only then is the migration marked as done.
+  const saved = saveRecords(records);
+  if (saved) {
+    setMarker(PROGRESS_MIGRATION, Date.now());
   }
-  setMarker(PROGRESS_MIGRATION, Date.now());
   return added;
 }

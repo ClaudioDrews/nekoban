@@ -284,9 +284,17 @@ export class App {
     return run;
   }
 
+  /** Resolves once the screen being mounted is on screen. */
+  get mounted() {
+    return this.pending ?? Promise.resolve();
+  }
+
   navigate(factory, options = {}) {
     // While a screen is still loading, the current route is the one already
-    // on its way out: pushing it again would duplicate the history entry.
+    // on its way out: pushing it again would duplicate the history entry. A
+    // screen that has to navigate from its own mount (the Journey opening a
+    // level) waits for `app.mounted` first, so that the screen it replaces is
+    // the one that gets pushed.
     if (this.currentRoute && !options.replace && !this.pending) {
       // Remember which control was focused, to restore it on the way back.
       this.currentRoute.focusIndex = this.focusables().indexOf(document.activeElement);

@@ -466,7 +466,9 @@ export function gameScreen(ctx, params) {
       busyNotice();
       return;
     }
-    if (session && board.moves > 0) {
+    if (session && !sessionSaved && board.moves > 0) {
+      // A won attempt was already recorded as completed: recording it again
+      // would add the same session to the history as abandoned.
       session.completed = false;
       session.finishedAt = Date.now();
       session.elapsedMs = Math.round(performance.now() - startedPerf);
@@ -520,7 +522,9 @@ export function gameScreen(ctx, params) {
     }
     stopReplay();
     stopAi();
-    startAi();
+    if (!pausedAt) {
+      startAi();
+    }
   };
   const createAiPlayer = () =>
     ctx.settings.openRouterKey
@@ -1633,8 +1637,11 @@ export function gameScreen(ctx, params) {
     undos = resumed.undos;
     hintsUsed = resumed.hintsUsed;
     solverAssisted = resumed.solverAssisted;
-    startedAt += Date.now() - resumed.leftAt;
-    startedPerf += performance.now() - resumed.leftPerf;
+    // The clock keeps the time already played and leaves the time away out,
+    // so it continues from where it stopped instead of restarting or going
+    // negative on a freshly created screen.
+    startedAt = resumed.startedAt + (Date.now() - resumed.leftAt);
+    startedPerf = resumed.startedPerf + (performance.now() - resumed.leftPerf);
     if (aiBoard && resumed.aiBoxes) {
       aiBoard.boxes = resumed.aiBoxes;
       aiBoard.player = resumed.aiPlayer;
@@ -1684,7 +1691,11 @@ export function gameScreen(ctx, params) {
     }
     layout();
     updateHud();
-    startAi();
+    // A level opened in a hidden tab is already paused: the opponent starts
+    // when the tab becomes visible again, through resumeClock.
+    if (!pausedAt) {
+      startAi();
+    }
   });
   return {
     el: root,
@@ -1729,6 +1740,8 @@ export function gameScreen(ctx, params) {
         resumedGames.set(gameKey(params), {
           leftAt: Date.now(),
           leftPerf: performance.now(),
+          startedAt,
+          startedPerf,
           boxes: board.boxes.slice(),
           player: board.player,
           moves: board.moves,

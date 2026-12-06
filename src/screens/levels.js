@@ -29,8 +29,39 @@ const GRID_PAGE_SIZE = 240;
 // The page of each collection, kept while this screen is rebuilt so that
 // coming back from a level does not jump back to the first page.
 const packPages = new Map();
+// The collection a level was opened from, so that coming back from the level
+// reopens it (and its page) instead of the list of collections.
+let pendingReopen = null;
+
+/**
+ * Positions of the puzzles inside their collections, built once per collection.
+ * The Journey asks for every puzzle in the catalog and a search for each hit,
+ * and scanning a collection per question is what made both slow.
+ */
+function positionLookup(catalog) {
+  const byCollection = new Map();
+  return (collectionId, puzzleId) => {
+    let index = byCollection.get(collectionId);
+    if (!index) {
+      index = new Map();
+      catalog.entriesOf(collectionId).forEach((entry, position) => {
+        if (!index.has(entry.puzzleId)) {
+          index.set(entry.puzzleId, position);
+        }
+      });
+      byCollection.set(collectionId, index);
+    }
+    return index.get(puzzleId) ?? -1;
+  };
+}
 
 export function levelsScreen(ctx, mode, initialPackId) {
+  // This screen is still being mounted. A navigation made from it before the
+  // mount ends (the Journey opening its first level) must wait for that, or
+  // the app takes the screen this one replaced for the one being mounted and
+  // leaves this one out of the history, so going back from the level would
+  // skip it.
+  const mounted = ctx.app.mounted;
   const root = el("div", {
     class: "scroll",
   });
@@ -223,8 +254,9 @@ export function levelsScreen(ctx, mode, initialPackId) {
       }
       // `oi` is the position of the level in its collection, the same thing
       // the grid and progress use; the catalog's entry index is 1-based.
+      const lookup = catalog ? positionLookup(catalog) : null;
       const positionIn = (collectionId, puzzleId) => {
-        const position = catalog ? catalog.entriesOf(collectionId).findIndex((e) => e.puzzleId === puzzleId) : -1;
+        const position = lookup ? lookup(collectionId, puzzleId) : -1;
         return position >= 0 ? position : 0;
       };
       const searchLevels = results.map((hit) => {
@@ -279,6 +311,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
         on(btn, "click", () => {
           // So that "Next level" walks through the search results.
           setSequence("search", searchLevels, i);
+          pendingReopen = null;
           play(
             hit.collection.id,
             hit.puzzle.layout,
@@ -366,6 +399,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             })),
             i,
           );
+          pendingReopen = { mode, id: custom.id };
           play(custom.id, lvl.x, lvl.n, i, custom.count, undefined, lvl.id);
         });
         grid.append(btn);
@@ -526,6 +560,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             // The sequence spans the whole collection, so "next level"
             // crosses page boundaries.
             setSequence(packInfo.id, ordered, pos);
+            pendingReopen = { mode, id: packInfo.id };
             play(packInfo.id, lvl.x, lvl.n, lvl.oi, pack.count, lvl.puzzleId);
           });
           grid.append(btn);
@@ -787,8 +822,9 @@ export function levelsScreen(ctx, mode, initialPackId) {
       const scores = puzzles.map((p) => p.boxes + p.width * 0.04 * p.height);
       order.sort((a, b) => scores[a] - scores[b] || a - b);
       const levels = [];
+      const lookup = positionLookup(catalog);
       const positionIn = (collectionId, puzzleId) => {
-        const position = catalog.entriesOf(collectionId).findIndex((e) => e.puzzleId === puzzleId);
+        const position = lookup(collectionId, puzzleId);
         return position >= 0 ? position : 0;
       };
       let first = -1;
@@ -822,7 +858,9 @@ export function levelsScreen(ctx, mode, initialPackId) {
         first = 0;
       }
       setSequence("jornada", levels, first);
+      pendingReopen = null;
       const lvl = levels[first];
+      await mounted;
       play(lvl.packId, lvl.x, lvl.n, lvl.oi, levels.length, lvl.puzzleId);
     } catch (err) {
       console.warn(err);
@@ -838,15 +876,24 @@ export function levelsScreen(ctx, mode, initialPackId) {
       getCatalog()
         .then((catalog) => migrateProgress(catalog))
         .catch(() => {});
-      if (initialPackId === "minhas-fases") {
+      // Coming back from a level: reopen the collection it was opened from,
+      // so the player lands on the same page instead of the list.
+      const reopen = pendingReopen;
+      pendingReopen = null;
+      const startPackId = initialPackId ?? (reopen && reopen.mode === mode ? reopen.id : null);
+      if (startPackId === "minhas-fases") {
         state.source = "custom";
         render();
         return;
       }
-      if (initialPackId) {
-        const pack = index.packs.find((p) => p.id === initialPackId);
+      if (startPackId) {
+        const pack = index.packs.find((p) => p.id === startPackId);
         if (pack) {
           state.source = pack.source;
+          if (!initialPackId) {
+            state.series = pack.category ?? "";
+            render(); // draws the tabs the collection view sits on
+          }
           openPack(pack);
           return;
         }

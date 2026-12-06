@@ -75,6 +75,7 @@ const storage = {
       return fallback;
     }
   },
+  /** Returns true when the value reached localStorage, false when it is only in memory. */
   set(key, value) {
     const json = JSON.stringify(value);
     const fullKey = STORAGE_PREFIX + key;
@@ -84,13 +85,14 @@ const storage = {
         // Saved again: the copy kept in memory is older, so drop it.
         failedKeys.delete(fullKey);
         memoryStore.delete(fullKey);
-        return;
+        return true;
       } catch {
         failedKeys.add(fullKey);
         warnDegraded();
       }
     }
     memoryStore.set(fullKey, json);
+    return false;
   },
   remove(key) {
     const fullKey = STORAGE_PREFIX + key;
@@ -180,8 +182,9 @@ export function getRecords() {
   return storage.get("records", {});
 }
 
+/** Returns false when the records could not be saved and are only in memory. */
 export function saveRecords(records) {
-  storage.set("records", records);
+  return storage.set("records", records);
 }
 
 /**
