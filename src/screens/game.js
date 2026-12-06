@@ -419,7 +419,7 @@ export function gameScreen(ctx, params) {
       aiRenderer?.attach(aiBoard);
       aiPlayer?.reset();
     }
-    replayQueue = null;
+    stopReplay();
     stopAi();
     startAi();
   };
@@ -480,6 +480,10 @@ export function gameScreen(ctx, params) {
             }
           }
         } catch (err) {
+          if (destroyed || generation !== aiGeneration) {
+            // A failure from before a pause or restart: the current AI keeps going.
+            return;
+          }
           stopAi();
           const message = err instanceof Error ? err.message : t("game.aiError");
           toast(t("game.aiMessage", { message }), 3200);
@@ -587,7 +591,7 @@ export function gameScreen(ctx, params) {
   const showSolution = async () => {
     solverAssisted = true;
     const solution = await requestSolution();
-    if (!solution) {
+    if (!solution || destroyed || finished || document.querySelector(".overlay")) {
       return;
     }
     const pushCount = (solution.match(/[URDL]/g) ?? []).length;
@@ -609,11 +613,15 @@ export function gameScreen(ctx, params) {
     showModal({
       title: t("game.solution"),
       body,
+      // Moves focus into the dialog, so Enter starts the replay instead of
+      // pressing the Solve button behind it again.
+      keyboardActions: true,
       actions: [
         {
           label: t("game.playSolution"),
           primary: true,
           onClick: () => {
+            stopReplay();
             replayQueue = solution
               .toLowerCase()
               .split("")
@@ -636,11 +644,24 @@ export function gameScreen(ctx, params) {
       ],
     });
   };
+  const stopReplay = () => {
+    window.clearTimeout(replayTimer);
+    replayTimer = 0;
+    replayQueue = null;
+  };
   const playNextReplayStep = () => {
     if (!!replayQueue && !!replayQueue.length) {
       replayTimer = window.setTimeout(() => {
+        if (destroyed || !replayQueue) {
+          return;
+        }
+        if (pausedAt) {
+          // Paused (pause menu, help, hidden tab): wait without moving.
+          playNextReplayStep();
+          return;
+        }
         const dir = replayQueue.shift();
-        if (dir === undefined) {
+        if (dir === undefined || finished) {
           replayQueue = null;
           return;
         }
@@ -1183,7 +1204,11 @@ export function gameScreen(ctx, params) {
     let index = 0;
     const walkId = ++inputSeq;
     const stepOnce = () => {
-      if (walkId !== inputSeq) {
+      if (walkId !== inputSeq || destroyed) {
+        return;
+      }
+      if (pausedAt) {
+        window.setTimeout(stepOnce, 90);
         return;
       }
       if (index >= dirs.length || finished || solving) {
