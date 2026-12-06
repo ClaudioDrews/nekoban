@@ -1,6 +1,7 @@
 /**
  * Settings: OpenRouter, AI opponent, game options, progress.
  */
+import { t } from "../i18n/index.js";
 import { OpenRouterError, listModels } from "../ai/openrouter.js";
 import { el, on } from "../dom.js";
 import { icon } from "../icons.js";
@@ -11,7 +12,7 @@ export function settingsScreen(ctx) {
   const root = el("div", {
     class: "scroll",
   });
-  ctx.setTitle("Configurações");
+  ctx.setTitle(t("common.settings"));
   const routerCard = el("div", {
     class: "card",
   });
@@ -22,7 +23,7 @@ export function settingsScreen(ctx) {
   );
   routerCard.append(
     el("p", {
-      text: "Conecte uma chave para gerar temas com IA e jogar contra uma IA remota. A chave fica apenas neste navegador.",
+      text: t("settings.openRouterIntro"),
     }),
   );
   const keyInput = el("input", {
@@ -68,15 +69,15 @@ export function settingsScreen(ctx) {
     },
     icon("check"),
     el("span", {
-      text: "Testar conexão",
+      text: t("settings.testConnection"),
     }),
   );
   on(testBtn, "click", async () => {
     if (!ctx.settings.openRouterKey) {
-      status.textContent = "Informe uma chave primeiro.";
+      status.textContent = t("settings.enterKey");
       return;
     }
-    status.textContent = "Testando…";
+    status.textContent = t("settings.testingConnection");
     testBtn.disabled = true;
     try {
       const models = await listModels({
@@ -84,9 +85,9 @@ export function settingsScreen(ctx) {
         referer: location.origin,
         appTitle: "Nekoban",
       });
-      status.textContent = `Conectado! ${models.length} modelos disponíveis.`;
+      status.textContent = t("settings.connected", { count: models.length });
     } catch (err) {
-      status.textContent = err instanceof OpenRouterError ? err.message : "Falha na conexão.";
+      status.textContent = err instanceof OpenRouterError ? err.message : t("settings.connectionFailed");
     } finally {
       testBtn.disabled = false;
     }
@@ -99,7 +100,7 @@ export function settingsScreen(ctx) {
       },
       el("div", {
         class: "muted small",
-        text: "Chave da API",
+        text: t("settings.apiKey"),
       }),
       keyInput,
     ),
@@ -110,7 +111,7 @@ export function settingsScreen(ctx) {
       },
       el("div", {
         class: "muted small",
-        text: "Modelo de texto (IA jogadora)",
+        text: t("settings.textModel"),
       }),
       modelInput,
     ),
@@ -121,7 +122,7 @@ export function settingsScreen(ctx) {
       },
       el("div", {
         class: "muted small",
-        text: "Modelo de imagem (geração de temas)",
+        text: t("settings.imageModel"),
       }),
       imageModelInput,
     ),
@@ -140,14 +141,14 @@ export function settingsScreen(ctx) {
   });
   aiCard.append(
     el("h2", {
-      text: "Adversário de IA",
+      text: t("settings.opponent"),
     }),
   );
   aiCard.append(
     el("p", {
       text: ctx.settings.openRouterKey
-        ? "A IA remota usará o modelo de texto acima. Sem chave, o jogo usa o solver local."
-        : "Sem chave do OpenRouter, a IA usa o solver A* local (ainda forte, mas previsível).",
+        ? t("settings.remoteOpponent")
+        : t("settings.localOpponent"),
     }),
   );
   const skillRow = el("div", {
@@ -156,7 +157,7 @@ export function settingsScreen(ctx) {
   });
   skillRow.append(
     el("span", {
-      text: "Nível de dificuldade",
+      text: t("settings.difficulty"),
     }),
   );
   const skillSelect = el("select", {
@@ -164,9 +165,9 @@ export function settingsScreen(ctx) {
     style: "width:auto;min-width:140px",
   });
   for (const [value, label] of [
-    ["1", "Fácil"],
-    ["2", "Médio"],
-    ["3", "Difícil"],
+    ["1", t("settings.easy")],
+    ["2", t("settings.medium")],
+    ["3", t("settings.hard")],
   ]) {
     const option = el("option", {
       value,
@@ -188,7 +189,7 @@ export function settingsScreen(ctx) {
   });
   gameCard.append(
     el("h2", {
-      text: "Jogo",
+      text: t("settings.game"),
     }),
   );
   const toggleRow = (label, key, hint) => {
@@ -227,9 +228,9 @@ export function settingsScreen(ctx) {
     return row;
   };
   gameCard.append(
-    toggleRow("Som", "soundEnabled", "Efeitos sonoros ao mover e ao vencer"),
-    toggleRow("Vibração", "hapticsEnabled", "Retorno tátil ao mover blocos"),
-    toggleRow("Grade", "showGrid", "Mostra as linhas da grade no tabuleiro"),
+    toggleRow(t("settings.sound"), "soundEnabled", t("settings.soundDescription")),
+    toggleRow(t("settings.vibration"), "hapticsEnabled", t("settings.vibrationDescription")),
+    toggleRow(t("settings.grid"), "showGrid", t("settings.gridDescription")),
   );
   const speedRow = el("div", {
     class: "row between",
@@ -242,11 +243,11 @@ export function settingsScreen(ctx) {
         class: "grow",
       },
       el("div", {
-        text: "Velocidade da animação",
+        text: t("settings.animationSpeed"),
       }),
       el("div", {
         class: "muted small",
-        text: "Quão rápido o boneco e as caixas se movem",
+        text: t("settings.animationDescription"),
       }),
     ),
   );
@@ -255,10 +256,10 @@ export function settingsScreen(ctx) {
     style: "width:auto;min-width:140px",
   });
   for (const [value, label] of [
-    ["0.5", "Lenta"],
-    ["1", "Normal"],
-    ["2", "Rápida"],
-    ["3", "Instantânea"],
+    ["0.5", t("settings.slow")],
+    ["1", t("settings.normal")],
+    ["2", t("settings.fast")],
+    ["3", t("settings.instant")],
   ]) {
     const option = el("option", {
       value,
@@ -286,11 +287,11 @@ export function settingsScreen(ctx) {
         class: "grow",
       },
       el("div", {
-        text: "Sua tela no duelo",
+        text: t("settings.duelSide"),
       }),
       el("div", {
         class: "muted small",
-        text: "Onde fica o seu tabuleiro na tela dividida",
+        text: t("settings.duelSideDescription"),
       }),
     ),
   );
@@ -299,8 +300,8 @@ export function settingsScreen(ctx) {
     style: "width:auto;min-width:140px",
   });
   for (const [value, label] of [
-    ["top", "Embaixo"],
-    ["bottom", "Em cima"],
+    ["top", t("settings.bottom")],
+    ["bottom", t("settings.top")],
   ]) {
     const option = el("option", {
       value,
@@ -325,10 +326,13 @@ export function settingsScreen(ctx) {
       class: "card",
     },
     el("h2", {
-      text: "Progresso",
+      text: t("settings.progress"),
     }),
     el("p", {
-      text: `${solvedCount} fase(s) concluída(s) em ${Object.keys(progress).length} coleção(ões).`,
+      text: t("settings.progressSummary", {
+        levels: t("count.completedLevels", { count: solvedCount }),
+        collections: t("count.collections", { count: Object.keys(progress).length }),
+      }),
     }),
   );
   const clearBtn = el(
@@ -339,23 +343,23 @@ export function settingsScreen(ctx) {
     },
     icon("trash"),
     el("span", {
-      text: "Limpar progresso",
+      text: t("settings.clearProgress"),
     }),
   );
   on(clearBtn, "click", () => {
     showModal({
-      title: "Limpar progresso?",
-      body: "Todas as fases marcadas como concluídas serão desmarcadas. Suas fases e temas não são afetados.",
+      title: t("settings.confirmClear"),
+      body: t("settings.clearDescription"),
       actions: [
         {
-          label: "Cancelar",
+          label: t("common.cancel"),
         },
         {
-          label: "Limpar",
+          label: t("settings.clear"),
           danger: true,
           onClick: () => {
             saveProgress({});
-            toast("Progresso limpo");
+            toast(t("settings.progressCleared"));
           },
         },
       ],
@@ -377,10 +381,10 @@ export function settingsScreen(ctx) {
       class: "card",
     },
     el("h2", {
-      text: "Sobre",
+      text: t("common.about"),
     }),
     el("p", {
-      html: "Nekoban para celular em retrato. Fases: <strong>borgar.net</strong>, <strong>sourcecode.se</strong> e <strong>felix-schindler.github.io</strong>. Solver A* com detecção de deadlocks inspirado em <strong>dangarfield/sokoban-solver</strong> (Festival).",
+      html: t("settings.credits"),
     }),
   );
   root.append(routerCard, aiCard, gameCard, progressCard, aboutCard);

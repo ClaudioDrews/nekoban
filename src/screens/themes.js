@@ -1,8 +1,15 @@
 /**
  * Theme picker, guides, prompts and AI theme generation.
  */
+import { t } from "../i18n/index.js";
+import {
+  NEKO_PROMPT,
+  NEKO_PROMPT_SUFFIX,
+  THEME_DESCRIPTION_PLACEHOLDER,
+  TILES_PROMPT,
+  TILES_PROMPT_SUFFIX,
+} from "../ai/prompts.js";
 import { OpenRouterError, generateImage } from "../ai/openrouter.js";
-import { NEKO_PROMPT, TILES_PROMPT } from "../ai/prompts.js";
 import { clear, el, on } from "../dom.js";
 import { icon } from "../icons.js";
 import { getCustomThemes, saveCustomThemes } from "../storage.js";
@@ -13,6 +20,7 @@ import {
   drawThemePreview,
   normalizeNekoSheet,
   normalizeTileSheet,
+  renderThemeGuide,
 } from "../themes.js";
 import { showModal, toast } from "../ui.js";
 import { settingsScreen } from "./settings.js";
@@ -21,7 +29,7 @@ export function themesScreen(ctx) {
   const root = el("div", {
     class: "scroll",
   });
-  ctx.setTitle("Temas", "Ambiente 4×2 + Neko 4×8");
+  ctx.setTitle(t("common.themes"), t("themes.sheetSizes"));
   const grid = el("div", {
     class: "grid",
     style: "display:grid;grid-template-columns:1fr 1fr;gap:10px",
@@ -51,13 +59,13 @@ export function themesScreen(ctx) {
         ctx.settings.themeId = theme.id;
         ctx.saveSettings();
         renderThemes();
-        toast(`Tema "${theme.name}" aplicado`);
+        toast(t("themes.applied", { name: theme.name }));
       });
       grid.append(chip);
     }
   };
   renderThemes();
-  const downloadButton = (label, href, filename) => {
+  const downloadButton = (image, filename) => {
     const btn = el(
       "button",
       {
@@ -66,17 +74,21 @@ export function themesScreen(ctx) {
       },
       icon("download"),
       el("span", {
-        text: label,
+        text: t("themes.downloadGuide"),
       }),
     );
     on(btn, "click", () => {
+      if (!image.getAttribute("src")) {
+        toast(t("themes.guideLoadFailed"));
+        return;
+      }
       const link = document.createElement("a");
-      link.href = href;
+      link.href = image.src;
       link.download = filename;
       document.body.append(link);
       link.click();
       link.remove();
-      toast(`${label.replace("Baixar ", "")} baixado`);
+      toast(t("themes.guideSaved"));
     });
     return btn;
   };
@@ -93,10 +105,10 @@ export function themesScreen(ctx) {
       }),
     );
     on(btn, "click", async () => {
-      const text = `${prompt}Quero um tema de [descreva aqui o estilo desejado].`;
+      const text = prompt + THEME_DESCRIPTION_PLACEHOLDER;
       try {
         await navigator.clipboard.writeText(text);
-        toast("Prompt copiado");
+        toast(t("themes.promptCopied"));
       } catch {
         showPrompt(text);
       }
@@ -109,28 +121,33 @@ export function themesScreen(ctx) {
       class: "card",
     },
     el("h2", {
-      text: "Crie o seu tema",
+      text: t("themes.createOwn"),
     }),
     el("p", {
-      text: "Um tema tem duas folhas: o ambiente (4×2, 64 px) e o personagem Neko (4×8, 32 px). Baixe os guias para referência ou copie os prompts para gerar o tema numa IA de imagens — ou conecte uma API OpenRouter e descreva o tema aqui mesmo.",
+      text: t("themes.creationGuide"),
     }),
   );
   const tilesGuide = el("img", {
-    src: GUIDE_TILES,
-    alt: "Guia do ambiente",
+    alt: t("themes.tilesGuide"),
     style:
       "width:100%;max-width:320px;display:block;margin:12px auto;border-radius:10px;border:1px solid var(--line)",
   });
   const nekoGuide = el("img", {
-    src: GUIDE_NEKO,
-    alt: "Guia do personagem Neko",
+    alt: t("themes.nekoGuide"),
     style:
       "width:100%;max-width:320px;display:block;margin:12px auto;border-radius:10px;border:1px solid var(--line)",
   });
+  for (const [kind, image] of [["tiles", tilesGuide], ["neko", nekoGuide]]) {
+    renderThemeGuide(kind)
+      .then((src) => {
+        image.src = src;
+      })
+      .catch((error) => console.warn(error));
+  }
   createCard.append(
     el("h3", {
       class: "small",
-      text: "Folha do ambiente (4×2)",
+      text: t("themes.tilesSheet"),
     }),
     tilesGuide,
     el(
@@ -139,12 +156,12 @@ export function themesScreen(ctx) {
         class: "btn-row",
         style: "margin-top:8px",
       },
-      downloadButton("Baixar guia", GUIDE_TILES, "nekoban-guia-ambiente.png"),
-      copyPromptButton("Copiar prompt", TILES_PROMPT),
+      downloadButton(tilesGuide, t("themes.tilesGuideFilename")),
+      copyPromptButton(t("themes.copyPrompt"), TILES_PROMPT),
     ),
     el("h3", {
       class: "small",
-      text: "Folha do Neko (4×8)",
+      text: t("themes.nekoSheet"),
       style: "margin-top:18px",
     }),
     nekoGuide,
@@ -154,8 +171,8 @@ export function themesScreen(ctx) {
         class: "btn-row",
         style: "margin-top:8px",
       },
-      downloadButton("Baixar guia", GUIDE_NEKO, "nekoban-guia-neko.png"),
-      copyPromptButton("Copiar prompt", NEKO_PROMPT),
+      downloadButton(nekoGuide, t("themes.nekoGuideFilename")),
+      copyPromptButton(t("themes.copyPrompt"), NEKO_PROMPT),
     ),
   );
   const generateBtn = el(
@@ -166,7 +183,7 @@ export function themesScreen(ctx) {
     },
     icon("sparkle"),
     el("span", {
-      text: "Gerar com IA",
+      text: t("themes.generateWithAi"),
     }),
   );
   on(generateBtn, "click", () => void generateTheme());
@@ -186,14 +203,14 @@ export function themesScreen(ctx) {
       class: "card",
     },
     el("h2", {
-      text: "Meus temas",
+      text: t("themes.myThemes"),
     }),
   );
   const mine = getCustomThemes();
   if (!mine.length) {
     mineCard.append(
       el("p", {
-        text: "Os temas que você gerar aparecem aqui.",
+        text: t("themes.noCustomThemes"),
       }),
     );
   } else {
@@ -219,14 +236,14 @@ export function themesScreen(ctx) {
         {
           class: "icon-btn",
           type: "button",
-          "aria-label": "Excluir",
+          "aria-label": t("common.delete"),
         },
         icon("trash"),
       );
       on(deleteBtn, "click", () => {
         saveCustomThemes(getCustomThemes().filter((t) => t.id !== theme.id));
         renderThemes();
-        toast("Tema excluído");
+        toast(t("themes.deleted"));
       });
       row.append(deleteBtn);
       mineCard.append(row);
@@ -235,7 +252,7 @@ export function themesScreen(ctx) {
   root.append(
     el("div", {
       class: "section-title",
-      text: "Temas disponíveis",
+      text: t("themes.available"),
     }),
     grid,
     createCard,
@@ -252,20 +269,20 @@ export function themesScreen(ctx) {
       const body = el("div");
       body.append(
         el("p", {
-          text: "A chave é guardada apenas neste dispositivo e é enviada diretamente ao OpenRouter a partir do seu navegador.",
+          text: t("themes.keyPrivacy"),
         }),
         input,
       );
       showModal({
-        title: "Conectar ao OpenRouter",
+        title: t("themes.connectOpenRouter"),
         body,
         actions: [
           {
-            label: "Cancelar",
+            label: t("common.cancel"),
             onClick: () => resolve(null),
           },
           {
-            label: "Conectar",
+            label: t("themes.connect"),
             primary: true,
             onClick: () => {
               const key = input.value.trim();
@@ -288,18 +305,18 @@ export function themesScreen(ctx) {
       const input = el("textarea", {
         class: "textarea",
         style: "min-height:110px",
-        placeholder: "Ex.: cavernas de cristal com caixas de madeira e um gato siamés",
+        placeholder: t("themes.example"),
       });
       showModal({
-        title: "Descreva o tema",
+        title: t("themes.describe"),
         body: input,
         actions: [
           {
-            label: "Cancelar",
+            label: t("common.cancel"),
             onClick: () => resolve(null),
           },
           {
-            label: "Gerar",
+            label: t("themes.generate"),
             primary: true,
             onClick: () => {
               const text = input.value.trim();
@@ -331,25 +348,21 @@ export function themesScreen(ctx) {
       appTitle: "Nekoban",
     };
     try {
-      toast("Gerando o ambiente com IA…", 6000);
+      toast(t("themes.generatingTiles"), 6000);
       const tilesRaw = await generateImage(
-        `${TILES_PROMPT}${description}
-
-IMPORTANTE: entregue APENAS a spritesheet 4 colunas × 2 linhas, sem texto.`,
+        `${TILES_PROMPT}${description}\n\n${TILES_PROMPT_SUFFIX}`,
         GUIDE_TILES,
         config,
       );
       const tiles = await normalizeTileSheet(tilesRaw);
-      toast("Gerando o Neko com IA…", 6000);
+      toast(t("themes.generatingNeko"), 6000);
       const nekoRaw = await generateImage(
-        `${NEKO_PROMPT}${description}
-
-IMPORTANTE: entregue APENAS a folha do personagem 4 colunas × 8 linhas, sem texto.`,
+        `${NEKO_PROMPT}${description}\n\n${NEKO_PROMPT_SUFFIX}`,
         GUIDE_NEKO,
         config,
       );
       const neko = await normalizeNekoSheet(nekoRaw);
-      const name = description.slice(0, 42) || "Tema IA";
+      const name = description.slice(0, 42) || t("themes.aiTheme");
       const themes = getCustomThemes();
       const id = `ai-${Date.now()}`;
       themes.push({
@@ -363,24 +376,24 @@ IMPORTANTE: entregue APENAS a folha do personagem 4 colunas × 8 linhas, sem tex
       ctx.settings.themeId = id;
       ctx.saveSettings();
       renderThemes();
-      toast("Tema criado e aplicado!");
+      toast(t("themes.created"));
     } catch (err) {
       const message =
         err instanceof OpenRouterError || err instanceof Error
           ? err.message
-          : "Falha ao gerar o tema.";
+          : t("themes.generationFailed");
       showModal({
-        title: "Não foi possível gerar o tema",
+        title: t("themes.generationError"),
         body: message,
         actions: [
           {
-            label: "Fechar",
+            label: t("common.close"),
           },
           {
-            label: "Trocar modelo",
+            label: t("themes.changeModel"),
             onClick: () => {
               ctx.app.navigate((screenCtx) => settingsScreen(screenCtx), {
-                title: "Configurações",
+                title: t("common.settings"),
               });
             },
           },
@@ -396,11 +409,11 @@ IMPORTANTE: entregue APENAS a folha do personagem 4 colunas × 8 linhas, sem tex
     textarea.value = text;
     textarea.readOnly = true;
     showModal({
-      title: "Prompt para gerar o tema",
+      title: t("themes.themePrompt"),
       body: textarea,
       actions: [
         {
-          label: "Fechar",
+          label: t("common.close"),
           primary: true,
         },
       ],

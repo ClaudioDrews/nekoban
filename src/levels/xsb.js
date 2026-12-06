@@ -1,6 +1,7 @@
 /**
  * XSB (ASCII Sokoban) parsing and serialisation.
  */
+import { t } from "../i18n/index.js";
 class LevelParseError extends Error {
   constructor(message, snippet) {
     super(message);
@@ -32,7 +33,7 @@ export function parseLevel(name, rawLines) {
       .filter((line) => line.trim().length > 0 || line.includes("#")),
   );
   if (!lines.length) {
-    throw new LevelParseError("empty level", name);
+    throw new LevelParseError(t("xsb.empty"), name);
   }
   const height = lines.length;
   const width = Math.max(...lines.map((line) => line.length));
@@ -70,13 +71,13 @@ export function parseLevel(name, rawLines) {
     }
   }
   if (player < 0) {
-    throw new LevelParseError("level has no player (@)", name);
+    throw new LevelParseError(t("xsb.noPlayer"), name);
   }
   if (boxes.length === 0) {
-    throw new LevelParseError("level has no boxes ($)", name);
+    throw new LevelParseError(t("xsb.noBoxes"), name);
   }
   if (targets.reduce((sum, v) => sum + v, 0) < boxes.length) {
-    throw new LevelParseError("level has fewer targets than boxes", name);
+    throw new LevelParseError(t("xsb.tooFewTargets"), name);
   }
   return {
     name,

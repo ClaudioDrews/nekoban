@@ -1,6 +1,7 @@
 /**
  * Main-thread client for the solver worker.
  */
+import { t } from "../i18n/index.js";
 function createSolverWorker() {
   const source = globalThis.__SOKOBAN_WORKER_SOURCE__;
   if (source) {
@@ -29,12 +30,16 @@ class SolverClient {
           job.onProgress?.(msg.progress);
         } else {
           this.pending.delete(msg.id);
-          job.resolve(msg.result);
+          const result = msg.result;
+          if (result.reason) {
+            result.reason = t(result.reason);
+          }
+          job.resolve(result);
         }
       }
     };
     this.worker.onerror = (event) => {
-      const error = new Error(event.message || "Erro no solver");
+      const error = new Error(event.message || t("game.solverError"));
       for (const job of this.pending.values()) {
         job.reject(error);
       }

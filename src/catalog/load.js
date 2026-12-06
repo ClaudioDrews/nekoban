@@ -1,6 +1,7 @@
 /**
  * Loads the gzipped level catalog: embedded (offline build) or fetched.
  */
+import { t } from "../i18n/index.js";
 import { Catalog } from "./catalog.js";
 
 const CATALOG_URL = "catalog/catalog-v2.compact.json.gz";
@@ -21,7 +22,7 @@ async function gunzipText(bytes) {
     return new TextDecoder().decode(bytes);
   }
   if (typeof DecompressionStream == "undefined") {
-    throw new Error("Este navegador não suporta a descompressão do catálogo.");
+    throw new Error(t("catalog.decompressionError"));
   }
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream("gzip"));
@@ -36,7 +37,7 @@ async function loadCatalogBytes() {
   const url = new URL(CATALOG_URL, document.baseURI).href;
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(`Não foi possível carregar o catálogo (${res.status}).`);
+    throw new Error(t("catalog.loadFailed", { status: res.status }));
   }
   return new Uint8Array(await res.arrayBuffer());
 }

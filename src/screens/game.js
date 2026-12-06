@@ -2,6 +2,7 @@
  * Game screen: input (d-pad, swipe, tap, keyboard), HUD, hints, solution
  * playback, duel mode and session recording.
  */
+import { t } from "../i18n/index.js";
 import { LlmPlayer, SolverPlayer } from "../ai/players.js";
 import { DOWN, DX, DY, LEFT, RIGHT, UP } from "../core/directions.js";
 import { el, on } from "../dom.js";
@@ -73,7 +74,7 @@ export function gameScreen(ctx, params) {
       ),
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Fase inválida";
+    const message = err instanceof Error ? err.message : t("common.invalidLevel");
     return {
       el: el(
         "div",
@@ -86,7 +87,7 @@ export function gameScreen(ctx, params) {
             class: "card",
           },
           el("h2", {
-            text: "Fase inválida",
+            text: t("common.invalidLevel"),
           }),
           el("p", {
             text: message,
@@ -110,11 +111,11 @@ export function gameScreen(ctx, params) {
   });
   const movesPill = el("span", {
     class: "hud-pill",
-    text: "0 mov",
+    text: t("count.shortMoves", { count: 0 }),
   });
   const pushesPill = el("span", {
     class: "hud-pill",
-    text: "0 empurra",
+    text: t("count.pushes", { count: 0 }),
   });
   const timePill = el("span", {
     class: "hud-pill",
@@ -138,11 +139,11 @@ export function gameScreen(ctx, params) {
       },
       el("span", {
         class: "hud-pill ai",
-        text: "IA",
+        text: t("common.ai"),
       }),
       el("span", {
         class: "hud-pill ai",
-        text: "0 mov",
+        text: t("count.shortMoves", { count: 0 }),
       }),
     );
     stage.append(
@@ -188,8 +189,8 @@ export function gameScreen(ctx, params) {
   const startedPerf = performance.now();
   let undos = 0;
   const updateHud = () => {
-    movesPill.textContent = `${board.moves} mov`;
-    pushesPill.textContent = `${board.pushes} empurrões`;
+    movesPill.textContent = t("count.shortMoves", { count: board.moves });
+    pushesPill.textContent = t("count.pushes", { count: board.pushes });
   };
   const tryMove = (dir) => {
     if (finished || solving) {
@@ -252,30 +253,37 @@ export function gameScreen(ctx, params) {
     }
     const aiWon = aiBoard?.isWon() ?? false;
     const title =
-      params.mode === "ai" ? (aiWon ? "A IA venceu!" : "Você venceu!") : "Fase concluída!";
+      params.mode === "ai" ? (aiWon ? t("game.aiWon") : t("game.youWon")) : t("game.completed");
     const body = el("div");
     body.append(
       el("p", {
-        text: `${board.moves} movimentos · ${board.pushes} empurrões · ${timePill.textContent}`,
+        text: t("game.resultSummary", {
+          moves: t("count.moves", { count: board.moves }),
+          pushes: t("count.pushes", { count: board.pushes }),
+          time: timePill.textContent,
+        }),
       }),
     );
     if (params.mode === "ai" && aiBoard) {
       body.append(
         el("p", {
-          text: `IA: ${aiBoard.moves} movimentos · ${aiBoard.pushes} empurrões`,
+          text: t("game.aiResult", {
+            moves: t("count.moves", { count: aiBoard.moves }),
+            pushes: t("count.pushes", { count: aiBoard.pushes }),
+          }),
         }),
       );
     }
     const actions = [];
     if (hasNextLevel(params)) {
       actions.push({
-        label: "Próxima fase",
+        label: t("game.nextLevel"),
         primary: true,
         onClick: () => {
           const next = nextLevelParams(params);
           if (next) {
             ctx.app.navigate((screenCtx) => gameScreen(screenCtx, next), {
-              title: "Jogando",
+              title: t("common.playing"),
               replace: true,
             });
           }
@@ -283,11 +291,11 @@ export function gameScreen(ctx, params) {
       });
     }
     actions.push({
-      label: "Repetir",
+      label: t("game.replay"),
       onClick: () => restart(),
     });
     actions.push({
-      label: "Voltar",
+      label: t("common.back"),
       onClick: () => ctx.app.back(),
     });
     renderer.celebrate();
@@ -297,6 +305,7 @@ export function gameScreen(ctx, params) {
           title,
           body,
           actions,
+          keyboardActions: true,
         });
       }
     }, 900);
@@ -396,7 +405,10 @@ export function gameScreen(ctx, params) {
               if (aiHud) {
                 const pills = aiHud.querySelectorAll(".hud-pill");
                 if (pills[1]) {
-                  pills[1].textContent = `${aiBoard.moves} mov · ${aiBoard.pushes} empurrões`;
+                  pills[1].textContent = t("game.aiStats", {
+                    moves: t("count.shortMoves", { count: aiBoard.moves }),
+                    pushes: t("count.pushes", { count: aiBoard.pushes }),
+                  });
                 }
               }
               if (aiBoard.isWon()) {
@@ -407,8 +419,8 @@ export function gameScreen(ctx, params) {
           }
         } catch (err) {
           stopAi();
-          const message = err instanceof Error ? err.message : "Erro na IA";
-          toast(`IA: ${message}`, 3200);
+          const message = err instanceof Error ? err.message : t("game.aiError");
+          toast(t("game.aiMessage", { message }), 3200);
           return;
         } finally {
           aiThinking = false;
@@ -431,16 +443,17 @@ export function gameScreen(ctx, params) {
       finished = true;
       stopAi();
       showModal({
-        title: "A IA venceu!",
-        body: `A IA resolveu em ${aiBoard?.moves ?? 0} movimentos. Tente de novo!`,
+        title: t("game.aiWon"),
+        body: t("game.aiWonBody", { moves: t("count.moves", { count: aiBoard?.moves ?? 0 }) }),
+        keyboardActions: true,
         actions: [
           {
-            label: "Repetir",
+            label: t("game.replay"),
             primary: true,
             onClick: () => restart(),
           },
           {
-            label: "Voltar",
+            label: t("common.back"),
             onClick: () => ctx.app.back(),
           },
         ],
@@ -452,7 +465,7 @@ export function gameScreen(ctx, params) {
       return null;
     }
     solving = true;
-    toast("Calculando solução…", 6000);
+    toast(t("game.calculating"), 6000);
     try {
       const result = await getSolver().solve(
         {
@@ -470,11 +483,11 @@ export function gameScreen(ctx, params) {
       if (result.solved) {
         return result.solution;
       } else {
-        toast(result.reason ?? "Não foi possível resolver esta posição.");
+        toast(result.reason ?? t("game.noSolution"));
         return null;
       }
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Erro no solver");
+      toast(err instanceof Error ? err.message : t("game.solverError"));
       return null;
     } finally {
       solving = false;
@@ -491,18 +504,18 @@ export function gameScreen(ctx, params) {
       player: board.player,
     });
     if (!hint) {
-      toast("Nenhuma jogada óbvia por aqui — tente desfazer ou reiniciar.");
+      toast(t("game.noHint"));
       return;
     }
     const path = board.pathTo(hint.standCell);
     if (path && path.length) {
       walkPath(path, () => {
         tryMove(hint.dir);
-        toast("Dica aplicada");
+        toast(t("game.hintApplied"));
       });
     } else {
       tryMove(hint.dir);
-      toast("Dica aplicada");
+      toast(t("game.hintApplied"));
     }
   };
   const showSolution = async () => {
@@ -515,7 +528,10 @@ export function gameScreen(ctx, params) {
     const body = el("div");
     body.append(
       el("p", {
-        text: `Solução com ${solution.length} movimentos (${pushCount} empurrões).`,
+        text: t("game.solutionSummary", {
+          moves: t("count.moves", { count: solution.length }),
+          pushes: t("count.pushes", { count: pushCount }),
+        }),
       }),
     );
     body.append(
@@ -525,11 +541,11 @@ export function gameScreen(ctx, params) {
       }),
     );
     showModal({
-      title: "Solução",
+      title: t("game.solution"),
       body,
       actions: [
         {
-          label: "Reproduzir",
+          label: t("game.playSolution"),
           primary: true,
           onClick: () => {
             replayQueue = solution
@@ -549,7 +565,7 @@ export function gameScreen(ctx, params) {
           },
         },
         {
-          label: "Fechar",
+          label: t("common.close"),
         },
       ],
     });
@@ -574,7 +590,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Desfazer",
+      "aria-label": t("game.undo"),
     },
     icon("undo"),
   );
@@ -583,7 +599,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Refazer",
+      "aria-label": t("game.redo"),
     },
     icon("redo"),
   );
@@ -592,7 +608,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Reiniciar",
+      "aria-label": t("game.restart"),
     },
     icon("reset"),
   );
@@ -601,7 +617,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Dica",
+      "aria-label": t("game.hint"),
     },
     icon("bulb"),
   );
@@ -610,7 +626,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Resolver",
+      "aria-label": t("game.solve"),
     },
     icon("target"),
   );
@@ -619,7 +635,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Ajustar zoom",
+      "aria-label": t("game.adjustZoom"),
     },
     icon("search"),
   );
@@ -650,7 +666,7 @@ export function gameScreen(ctx, params) {
       {
         class: "pad-btn up",
         type: "button",
-        "aria-label": "Cima",
+        "aria-label": t("game.up"),
       },
       icon("up"),
     ),
@@ -659,7 +675,7 @@ export function gameScreen(ctx, params) {
       {
         class: "pad-btn right",
         type: "button",
-        "aria-label": "Direita",
+        "aria-label": t("game.right"),
       },
       icon("right"),
     ),
@@ -668,7 +684,7 @@ export function gameScreen(ctx, params) {
       {
         class: "pad-btn down",
         type: "button",
-        "aria-label": "Baixo",
+        "aria-label": t("game.down"),
       },
       icon("down"),
     ),
@@ -677,7 +693,7 @@ export function gameScreen(ctx, params) {
       {
         class: "pad-btn left",
         type: "button",
-        "aria-label": "Esquerda",
+        "aria-label": t("game.left"),
       },
       icon("left"),
     ),
@@ -776,7 +792,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Níveis",
+      "aria-label": t("game.levelPicker"),
     },
     icon("grid"),
   );
@@ -785,7 +801,7 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Tema",
+      "aria-label": t("common.theme"),
     },
     icon("palette"),
   );
@@ -794,14 +810,14 @@ export function gameScreen(ctx, params) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Ficha da fase",
+      "aria-label": t("common.levelInfo"),
     },
     icon("info"),
   );
   on(levelsBtn, "click", () => ctx.app.back());
   on(themeBtn, "click", () => {
     ctx.app.navigate((screenCtx) => themesScreen(screenCtx), {
-      title: "Temas",
+      title: t("common.themes"),
     });
   });
   on(infoBtn, "click", () => {
@@ -973,7 +989,7 @@ export function gameScreen(ctx, params) {
       }
     }
     if (!options.length) {
-      toast("Não dá para empurrar essa caixa a partir daqui.");
+      toast(t("game.boxUnreachable"));
       return;
     }
     options.sort((a, b) => a.distance - b.distance);
@@ -981,7 +997,7 @@ export function gameScreen(ctx, params) {
     const path = board.pathTo(best.stand);
     const push = () => {
       if (!tryMove(best.dir)) {
-        toast("A caixa não pode ser empurrada para esse lado.");
+        toast(t("game.boxBlocked"));
       }
     };
     if (path && path.length) {

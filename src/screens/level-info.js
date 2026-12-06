@@ -1,6 +1,7 @@
 /**
  * "Level info" sheet: record, provenance and occurrences in the catalog.
  */
+import { t } from "../i18n/index.js";
 import { difficultyLabel, fieldLabel } from "../catalog/labels.js";
 import { el } from "../dom.js";
 import { getCatalog } from "../levels/packs.js";
@@ -29,24 +30,31 @@ export async function showLevelInfo(app, level) {
           class: "small",
         },
         el("strong", {
-          text: "Seu recorde: ",
+          text: t("levelInfo.recordLabel"),
         }),
         el("span", {
-          text: `${formatTime(record.bestTimeMs)} · ${record.bestMoves ?? "—"} mov · ${record.bestPushes ?? "—"} empurrões`,
+          text: t("game.resultSummary", {
+            moves: t("count.shortMoves", { count: record.bestMoves ?? "—" }),
+            pushes: t("count.pushes", { count: record.bestPushes ?? "—" }),
+            time: formatTime(record.bestTimeMs),
+          }),
         }),
       ),
       el("div", {
         class: "small muted",
-        text: `${record.completions} conclusão(ões) em ${record.attempts} tentativa(s).`,
+        text: t("levelInfo.attemptSummary", {
+          completions: t("count.completions", { count: record.completions }),
+          attempts: t("count.attempts", { count: record.attempts }),
+        }),
       }),
     );
   }
   showModal({
-    title: level.levelName || "Ficha da fase",
+    title: level.levelName || t("common.levelInfo"),
     body: el("div", {}, meta, details),
     actions: [
       {
-        label: "Fechar",
+        label: t("common.close"),
         primary: true,
       },
     ],
@@ -58,7 +66,7 @@ export async function showLevelInfo(app, level) {
     details.append(
       el("p", {
         class: "muted",
-        text: "Catálogo indisponível: a procedência não pôde ser consultada.",
+        text: t("levelInfo.catalogUnavailable"),
       }),
     );
     return;
@@ -74,13 +82,13 @@ export async function showLevelInfo(app, level) {
       });
       card.append(
         el("h2", {
-          text: "Procedência",
+          text: t("levelInfo.provenance"),
         }),
       );
       card.append(
         el("div", {
           class: "muted small",
-          text: "Textos conforme o catálogo de origem.",
+          text: t("common.sourceText"),
         }),
       );
       const list = el("div", {
@@ -94,7 +102,7 @@ export async function showLevelInfo(app, level) {
               class: "small",
             },
             el("strong", {
-              text: "Autor: ",
+              text: t("common.authorLabel"),
             }),
             el("span", {
               text: collection.author,
@@ -110,7 +118,7 @@ export async function showLevelInfo(app, level) {
         });
         row.append(
           el("strong", {
-            text: category ? `Dificuldade (${category}): ` : "Dificuldade: ",
+            text: category ? t("common.difficultyCategoryLabel", { category }) : t("common.difficultyLabel"),
           }),
         );
         row.append(
@@ -192,7 +200,7 @@ export async function showLevelInfo(app, level) {
     });
     card.append(
       el("h2", {
-        text: "A fase",
+        text: t("levelInfo.board"),
       }),
     );
     const list = el("div", {
@@ -205,7 +213,7 @@ export async function showLevelInfo(app, level) {
           class: "small",
         },
         el("strong", {
-          text: "Tamanho: ",
+          text: t("levelInfo.sizeLabel"),
         }),
         el("span", {
           text: `${puzzle.width}×${puzzle.height}`,
@@ -219,17 +227,20 @@ export async function showLevelInfo(app, level) {
           class: "small",
         },
         el("strong", {
-          text: "Caixas: ",
+          text: t("levelInfo.boxesLabel"),
         }),
         el("span", {
-          text: `${puzzle.boxes} · ${puzzle.targets} alvo(s)`,
+          text: t("levelInfo.boxesAndTargets", {
+            boxes: puzzle.boxes,
+            targets: t("count.targets", { count: puzzle.targets }),
+          }),
         }),
       ),
     );
     list.append(
       el("div", {
         class: "small muted",
-        text: `Identidade no catálogo: ${puzzle.id}`,
+        text: t("levelInfo.catalogId", { id: puzzle.id }),
       }),
     );
     card.append(list);
@@ -241,7 +252,7 @@ export async function showLevelInfo(app, level) {
       });
       occCard.append(
         el("h2", {
-          text: `Aparece em ${occurrences.length} lugares`,
+          text: t("levelInfo.occurrences", { count: occurrences.length }),
         }),
       );
       const occList = el("div", {
@@ -270,7 +281,7 @@ export async function showLevelInfo(app, level) {
               text: `${occ.collection.name} (${sourceName(occ.collection.source)}): `,
             }),
             el("span", {
-              text: `fase ${occ.index + 1}${occ.name ? ` (${occ.name})` : ""}`,
+              text: t("common.numberedLevel", { number: occ.index + 1 }) + (occ.name ? ` (${occ.name})` : ""),
             }),
           ),
         );

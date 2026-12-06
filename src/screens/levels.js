@@ -1,6 +1,7 @@
 /**
  * Level browser: sources, series, collections, search and the Journey.
  */
+import { t } from "../i18n/index.js";
 import { difficultyLabel, fieldLabel } from "../catalog/labels.js";
 import { clear, el, on } from "../dom.js";
 import { icon } from "../icons.js";
@@ -25,7 +26,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
   const root = el("div", {
     class: "scroll",
   });
-  ctx.setTitle(mode === "ai" ? "Duelo com IA" : "Fases");
+  ctx.setTitle(mode === "ai" ? t("common.duel") : t("common.levels"));
   const state = {
     source: "borgar",
     series: "",
@@ -51,8 +52,8 @@ export function levelsScreen(ctx, mode, initialPackId) {
   const searchInput = el("input", {
     class: "input",
     type: "search",
-    placeholder: "Buscar fase, coleção ou desenho…",
-    "aria-label": "Buscar",
+    placeholder: t("levels.searchPlaceholder"),
+    "aria-label": t("levels.search"),
   });
   let searchTimer = 0;
   on(searchInput, "input", () => {
@@ -78,7 +79,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
       },
       {
         id: "custom",
-        name: "Minhas fases",
+        name: t("common.myLevels"),
       },
     ];
     for (const src of sources) {
@@ -110,7 +111,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
     const series = [
       {
         id: "",
-        name: "Todas",
+        name: t("levels.all"),
         n: packs.reduce((sum, pk) => sum + pk.count, 0),
       },
       ...state.categories
@@ -182,7 +183,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
         }),
         el("span", {
           class: "muted",
-          text: "Buscando no catálogo…",
+          text: t("levels.searching"),
         }),
       ),
     );
@@ -200,14 +201,14 @@ export function levelsScreen(ctx, mode, initialPackId) {
       clear(card);
       card.append(
         el("h2", {
-          text: results.length ? `${results.length} resultado(s)` : "Nenhum resultado",
+          text: results.length ? t("levels.results", { count: results.length }) : t("levels.noResults"),
         }),
       );
       if (!results.length) {
         card.append(
           el("p", {
             class: "muted",
-            text: "Tente outro termo. A busca cobre nome da fase, o desenho em ASCII e o nome da coleção.",
+            text: t("levels.searchHelp"),
           }),
         );
         return;
@@ -221,13 +222,19 @@ export function levelsScreen(ctx, mode, initialPackId) {
           class: "meta",
         });
         const rawName = hit.entry.name?.trim();
-        const name = rawName && !/^\d+$/.test(rawName) ? rawName : `Fase ${hit.entry.index + 1}`;
+        const name = rawName && !/^\d+$/.test(rawName) ? rawName : t("common.numberedLevel", { number: hit.entry.index + 1 });
         meta.append(
           el("strong", {
             text: name,
           }),
           el("small", {
-            text: `${hit.collection.name} · ${hit.puzzle.boxes} caixa(s) · ${hit.puzzle.width}×${hit.puzzle.height}${hit.entry.name && hit.entry.name !== name ? ` · ${hit.entry.name}` : ""}`,
+            text: t("levels.searchResult", {
+              collection: hit.collection.name,
+              boxes: t("count.boxes", { count: hit.puzzle.boxes }),
+              width: hit.puzzle.width,
+              height: hit.puzzle.height,
+              entry: hit.entry.name && hit.entry.name !== name ? ` · ${hit.entry.name}` : "",
+            }),
           }),
         );
         btn.append(meta);
@@ -274,12 +281,12 @@ export function levelsScreen(ctx, mode, initialPackId) {
             class: "card",
           },
           el("h2", {
-            text: "Minhas fases",
+            text: t("common.myLevels"),
           }),
           el("p", {
             text: custom.count
-              ? `${custom.count} fase(s) criadas por você. Toque em uma para jogar.`
-              : "Você ainda não criou nenhuma fase. Use o editor para criar a sua.",
+              ? t("levels.customCount", { count: custom.count })
+              : t("levels.emptyCustomLevels"),
           }),
         ),
       );
@@ -292,12 +299,12 @@ export function levelsScreen(ctx, mode, initialPackId) {
           },
           icon("pencil"),
           el("span", {
-            text: "Criar fase",
+            text: t("levels.createLevel"),
           }),
         );
         on(btn, "click", () => {
           ctx.app.navigate((screenCtx) => editorScreen(screenCtx), {
-            title: "Editor",
+            title: t("levels.editor"),
           });
         });
         content.append(
@@ -338,7 +345,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             class: "card",
           },
           el("p", {
-            text: "Nenhuma coleção encontrada.",
+            text: t("levels.noCollections"),
           }),
         ),
       );
@@ -348,7 +355,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
       content.append(
         el("div", {
           class: "section-title",
-          text: "Coleções",
+          text: t("levels.collections"),
         }),
       );
       for (const pack of packs) {
@@ -364,7 +371,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             text: pack.name,
           }),
           el("small", {
-            text: `${pack.count} fases`,
+            text: t("count.levels", { count: pack.count }),
           }),
         );
         btn.append(meta);
@@ -394,7 +401,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
         }),
         el("span", {
           class: "muted",
-          text: "Carregando…",
+          text: t("levels.loading"),
         }),
       ),
     );
@@ -418,7 +425,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             }),
             el("div", {
               class: "muted small",
-              text: `${pack.count} fases · ${pack.author}`,
+              text: t("levels.packSummary", { levels: t("count.levels", { count: pack.count }), author: pack.author }),
             }),
           ),
           (() => {
@@ -427,7 +434,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
               {
                 class: "icon-btn",
                 type: "button",
-                "aria-label": "Voltar",
+                "aria-label": t("common.back"),
               },
               icon("back"),
             );
@@ -466,7 +473,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             style: "margin-top:10px",
           },
           el("span", {
-            text: "Ponto verde = fase concluída.",
+            text: t("levels.solvedLegend"),
           }),
         ),
       );
@@ -479,7 +486,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             class: "card",
           },
           el("p", {
-            text: err instanceof Error ? err.message : "Falha ao carregar.",
+            text: err instanceof Error ? err.message : t("levels.loadFailed"),
           }),
         ),
       );
@@ -507,13 +514,13 @@ export function levelsScreen(ctx, mode, initialPackId) {
     });
     card.append(
       el("h2", {
-        text: "Sobre a coleção",
+        text: t("levels.aboutCollection"),
       }),
     );
     card.append(
       el("div", {
         class: "muted small",
-        text: "Textos conforme o catálogo de origem.",
+        text: t("common.sourceText"),
       }),
     );
     const list = el("div", {
@@ -527,7 +534,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             class: "small",
           },
           el("strong", {
-            text: "Autor: ",
+            text: t("common.authorLabel"),
           }),
           el("span", {
             text: collection.author,
@@ -543,7 +550,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
             class: "small",
           },
           el("strong", {
-            text: "Catálogo: ",
+            text: t("levels.catalogLabel"),
           }),
           el("span", {
             text: collection.catalogDate,
@@ -595,7 +602,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
       });
       row.append(
         el("strong", {
-          text: category ? `Dificuldade (${category}): ` : "Dificuldade: ",
+          text: category ? t("common.difficultyCategoryLabel", { category }) : t("common.difficultyLabel"),
         }),
       );
       row.append(
@@ -645,7 +652,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
           }),
         ),
       {
-        title: "Jogando",
+        title: t("common.playing"),
       },
     );
   };
@@ -669,7 +676,7 @@ export function levelsScreen(ctx, mode, initialPackId) {
         const name =
           entry.name && !/^\d+$/.test(String(entry.name).trim())
             ? String(entry.name).trim()
-            : "Fase " + (entry.index + 1);
+            : t("common.numberedLevel", { number: entry.index + 1 });
         levels.push({
           x: puzzle.layout,
           n: name,
@@ -728,10 +735,10 @@ export function levelsScreen(ctx, mode, initialPackId) {
             class: "card",
           },
           el("h2", {
-            text: "Catálogo indisponível",
+            text: t("levels.catalogUnavailable"),
           }),
           el("p", {
-            text: err instanceof Error ? err.message : "Erro ao carregar as fases.",
+            text: err instanceof Error ? err.message : t("levels.loadError"),
           }),
         ),
       );

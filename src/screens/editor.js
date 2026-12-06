@@ -1,6 +1,7 @@
 /**
  * Level editor (grid and ASCII) and "My levels".
  */
+import { t } from "../i18n/index.js";
 import { clear, el, on } from "../dom.js";
 import { icon } from "../icons.js";
 import { levelToXsb, parseLevel } from "../levels/xsb.js";
@@ -11,27 +12,27 @@ import { levelsScreen } from "./levels.js";
 const EDITOR_PALETTE = [
   {
     char: " ",
-    label: "Chão",
+    label: t("editor.floor"),
     cls: "",
   },
   {
     char: "#",
-    label: "Parede",
+    label: t("editor.wall"),
     cls: "wall",
   },
   {
     char: ".",
-    label: "Alvo",
+    label: t("editor.target"),
     cls: "target",
   },
   {
     char: "$",
-    label: "Caixa",
+    label: t("editor.box"),
     cls: "box",
   },
   {
     char: "@",
-    label: "Jogador",
+    label: t("editor.player"),
     cls: "player",
   },
 ];
@@ -42,12 +43,12 @@ export function editorScreen(ctx, levelId) {
   const root = el("div", {
     class: "scroll",
   });
-  ctx.setTitle("Editor de fases", "Minhas fases");
+  ctx.setTitle(t("common.editor"), t("common.myLevels"));
   const existing = levelId ? getCustomLevels().find((lvl) => lvl.id === levelId) : undefined;
   let width = 7;
   let height = 5;
   let cells = [];
-  let name = existing?.name ?? "Minha fase";
+  let name = existing?.name ?? t("editor.sampleTitle");
   let brush = "#";
   let asciiMode = false;
   const emptyCell = () => ({
@@ -197,7 +198,7 @@ export function editorScreen(ctx, levelId) {
   const textarea = el("textarea", {
     class: "textarea",
     spellcheck: "false",
-    "aria-label": "Fase em ASCII",
+    "aria-label": t("editor.asciiLevel"),
   });
   const asciiWrap = el(
     "div",
@@ -253,7 +254,13 @@ export function editorScreen(ctx, levelId) {
     const boxes = cells.filter((c) => c.box).length;
     const targets = cells.filter((c) => c.target).length;
     const players = cells.filter((c) => c.player).length;
-    status.textContent = `${width}×${height} · ${boxes} caixa(s) · ${targets} alvo(s) · ${players} jogador(es)`;
+    status.textContent = t("editor.boardSummary", {
+      width,
+      height,
+      boxes: t("count.boxes", { count: boxes }),
+      targets: t("count.targets", { count: targets }),
+      players: t("count.players", { count: players }),
+    });
     if (asciiMode) {
       textarea.value = toXsb();
     }
@@ -267,7 +274,7 @@ export function editorScreen(ctx, levelId) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Diminuir largura",
+      "aria-label": t("editor.decreaseWidth"),
     },
     el("span", {
       text: "−",
@@ -278,7 +285,7 @@ export function editorScreen(ctx, levelId) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Aumentar largura",
+      "aria-label": t("editor.increaseWidth"),
     },
     el("span", {
       text: "+",
@@ -289,7 +296,7 @@ export function editorScreen(ctx, levelId) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Diminuir altura",
+      "aria-label": t("editor.decreaseHeight"),
     },
     el("span", {
       text: "−",
@@ -300,7 +307,7 @@ export function editorScreen(ctx, levelId) {
     {
       class: "icon-btn",
       type: "button",
-      "aria-label": "Aumentar altura",
+      "aria-label": t("editor.increaseHeight"),
     },
     el("span", {
       text: "+",
@@ -313,13 +320,13 @@ export function editorScreen(ctx, levelId) {
   sizeRow.append(
     el("span", {
       class: "muted small",
-      text: "Largura",
+      text: t("editor.width"),
     }),
     widthMinus,
     widthPlus,
     el("span", {
       class: "muted small",
-      text: "Altura",
+      text: t("editor.height"),
     }),
     heightMinus,
     heightPlus,
@@ -333,7 +340,7 @@ export function editorScreen(ctx, levelId) {
     },
     icon("pencil"),
     el("span", {
-      text: "Ver ASCII",
+      text: t("editor.showAscii"),
     }),
   );
   on(toggleBtn, "click", () => {
@@ -342,14 +349,14 @@ export function editorScreen(ctx, levelId) {
     gridWrap.style.display = asciiMode ? "none" : "";
     palette.style.display = asciiMode ? "none" : "";
     sizeRow.style.display = asciiMode ? "none" : "";
-    toggleBtn.lastElementChild.textContent = asciiMode ? "Ver grade" : "Ver ASCII";
+    toggleBtn.lastElementChild.textContent = asciiMode ? t("editor.showGrid") : t("editor.showAscii");
     if (asciiMode) {
       textarea.value = toXsb();
     }
   });
   on(textarea, "blur", () => {
     if (!loadXsb(textarea.value)) {
-      toast("Texto inválido — mantenha o formato XSB.");
+      toast(t("editor.invalidAscii"));
       textarea.value = toXsb();
       return;
     }
@@ -359,7 +366,7 @@ export function editorScreen(ctx, levelId) {
     class: "input",
     type: "text",
     value: name,
-    placeholder: "Nome da fase",
+    placeholder: t("editor.levelName"),
   });
   on(nameInput, "input", () => {
     name = nameInput.value;
@@ -372,7 +379,7 @@ export function editorScreen(ctx, levelId) {
     },
     icon("save"),
     el("span", {
-      text: "Salvar fase",
+      text: t("editor.saveLevel"),
     }),
   );
   on(saveBtn, "click", () => {
@@ -380,11 +387,11 @@ export function editorScreen(ctx, levelId) {
     const check = validateXsb(xsb);
     if (!check.ok) {
       showModal({
-        title: "Fase inválida",
+        title: t("common.invalidLevel"),
         body: check.message,
         actions: [
           {
-            label: "Entendi",
+            label: t("common.ok"),
             primary: true,
           },
         ],
@@ -397,22 +404,22 @@ export function editorScreen(ctx, levelId) {
       const found = levels.find((lv) => lv.id === existing.id);
       if (found) {
         found.xsb = xsb;
-        found.name = name.trim() || "Sem nome";
+        found.name = name.trim() || t("editor.unnamed");
         found.updatedAt = now;
       }
     } else {
       levels.push({
         id: `custom-${now}-${Math.random().toString(36).slice(2, 7)}`,
-        name: name.trim() || `Fase ${levels.length + 1}`,
+        name: name.trim() || t("common.numberedLevel", { number: levels.length + 1 }),
         xsb,
         createdAt: now,
         updatedAt: now,
       });
     }
     saveCustomLevels(levels);
-    toast('Fase salva em "Minhas fases"');
+    toast(t("editor.saved"));
     ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "solo", "minhas-fases"), {
-      title: "Minhas fases",
+      title: t("common.myLevels"),
       replace: true,
     });
   });
@@ -424,7 +431,7 @@ export function editorScreen(ctx, levelId) {
     },
     icon("play"),
     el("span", {
-      text: "Testar",
+      text: t("editor.test"),
     }),
   );
   on(testBtn, "click", () => {
@@ -432,11 +439,11 @@ export function editorScreen(ctx, levelId) {
     const check = validateXsb(xsb);
     if (!check.ok) {
       showModal({
-        title: "Fase inválida",
+        title: t("common.invalidLevel"),
         body: check.message,
         actions: [
           {
-            label: "Entendi",
+            label: t("common.ok"),
             primary: true,
           },
         ],
@@ -449,14 +456,14 @@ export function editorScreen(ctx, levelId) {
           mod.gameScreen(screenCtx, {
             packId: "minhas-fases",
             xsb,
-            levelName: name.trim() || "Fase sem nome",
+            levelName: name.trim() || t("editor.untitledLevel"),
             levelIndex: 0,
             levelTotal: 1,
             mode: "solo",
           }),
         ),
       {
-        title: "Testando",
+        title: t("editor.testing"),
       },
     );
   });
@@ -467,13 +474,13 @@ export function editorScreen(ctx, levelId) {
       class: "card",
     },
     el("h2", {
-      text: "Minhas fases",
+      text: t("common.myLevels"),
     }),
   );
   if (!mine.length) {
     mineCard.append(
       el("p", {
-        text: "Você ainda não criou nenhuma fase.",
+        text: t("common.noCustomLevels"),
       }),
     );
   } else {
@@ -497,10 +504,7 @@ export function editorScreen(ctx, levelId) {
           }),
           el("div", {
             class: "muted small",
-            text: `${
-              lvl.xsb.split(`
-`).length
-            } linhas`,
+            text: t("editor.lines", { count: lvl.xsb.split("\n").length }),
           }),
         ),
       );
@@ -509,13 +513,13 @@ export function editorScreen(ctx, levelId) {
         {
           class: "icon-btn",
           type: "button",
-          "aria-label": "Editar",
+          "aria-label": t("editor.edit"),
         },
         icon("pencil"),
       );
       on(editBtn, "click", () => {
         ctx.app.navigate((screenCtx) => editorScreen(screenCtx, lvl.id), {
-          title: "Editor de fases",
+          title: t("common.editor"),
         });
       });
       const deleteBtn = el(
@@ -523,15 +527,15 @@ export function editorScreen(ctx, levelId) {
         {
           class: "icon-btn",
           type: "button",
-          "aria-label": "Excluir",
+          "aria-label": t("common.delete"),
         },
         icon("trash"),
       );
       on(deleteBtn, "click", () => {
         saveCustomLevels(getCustomLevels().filter((lv) => lv.id !== lvl.id));
-        toast("Fase excluída");
+        toast(t("editor.deleted"));
         ctx.app.navigate((screenCtx) => editorScreen(screenCtx), {
-          title: "Editor de fases",
+          title: t("common.editor"),
           replace: true,
         });
       });
@@ -547,10 +551,10 @@ export function editorScreen(ctx, levelId) {
         class: "card",
       },
       el("h2", {
-        text: "Nova fase",
+        text: t("editor.newLevel"),
       }),
       el("p", {
-        text: "Toque na grade para desenhar. Use os caracteres: # parede, @ jogador, $ caixa, . alvo.",
+        text: t("editor.instructions"),
       }),
     ),
     el(
@@ -611,17 +615,20 @@ function validateXsb(xsb) {
   if (players !== 1) {
     return {
       ok: false,
-      message: "É preciso exatamente um jogador (@).",
+      message: t("editor.onePlayer"),
     };
   } else if (boxes === 0) {
     return {
       ok: false,
-      message: "É preciso pelo menos uma caixa ($).",
+      message: t("editor.atLeastOneBox"),
     };
   } else if (targets < boxes) {
     return {
       ok: false,
-      message: `Há ${boxes} caixa(s) mas apenas ${targets} alvo(s).`,
+      message: t("editor.tooFewTargets", {
+        boxes: t("count.boxes", { count: boxes }),
+        targets: t("count.targets", { count: targets }),
+      }),
     };
   } else {
     return {

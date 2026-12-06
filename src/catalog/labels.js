@@ -1,14 +1,15 @@
 /**
  * Human-readable labels for catalog metadata.
  */
+import { t } from "../i18n/index.js";
 const FIELD_LABELS = {
-  catalog_date: "Data no catálogo",
-  difficulty_statement: "Dificuldade",
-  description: "Descrição",
-  level_composition: "Composição",
-  author_time_comment: "Tempo do autor",
-  author_method: "Método do autor",
-  notes: "Notas",
+  catalog_date: t("catalog.date"),
+  difficulty_statement: t("catalog.difficulty"),
+  description: t("catalog.description"),
+  level_composition: t("catalog.composition"),
+  author_time_comment: t("catalog.authorTime"),
+  author_method: t("catalog.authorMethod"),
+  notes: t("catalog.notes"),
 };
 
 export function fieldLabel(field) {
@@ -16,8 +17,8 @@ export function fieldLabel(field) {
 }
 
 const DIFFICULTY_LABELS = {
-  beginner: "iniciante",
-  harder_than_microcosmos: "mais difícil que Micro Cosmos",
+  beginner: t("catalog.beginner"),
+  harder_than_microcosmos: t("catalog.harderThanMicrocosmos"),
 };
 
 export function difficultyLabel(category) {

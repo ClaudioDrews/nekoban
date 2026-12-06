@@ -1,6 +1,7 @@
 /**
  * Records: totals, recent sessions, best times, most attempted.
  */
+import { locale, t } from "../i18n/index.js";
 import { clear, el } from "../dom.js";
 import { icon } from "../icons.js";
 import { getCatalog } from "../levels/packs.js";
@@ -21,11 +22,7 @@ function formatDuration(ms) {
   }
 }
 
-function formatDate(ts) {
-  const d = new Date(ts);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+const sessionDate = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
 
 function historyIcon(session) {
   if (session.completed) {
@@ -41,16 +38,16 @@ export function recordsScreen(ctx) {
   const root = el("div", {
     class: "scroll",
   });
-  ctx.setTitle("Recordes");
+  ctx.setTitle(t("common.records"));
   const content = el("div");
   root.append(content);
   const collectionNames = new Map();
   const label = (rec) => {
     const collection = collectionNames.get(rec.collectionId);
     if (collection) {
-      return `${rec.levelName || "Fase"} · ${collection}`;
+      return `${rec.levelName || t("common.level")} · ${collection}`;
     } else {
-      return rec.levelName || "Fase";
+      return rec.levelName || t("common.level");
     }
   };
   const render = () => {
@@ -82,10 +79,10 @@ export function recordsScreen(ctx) {
         }),
       );
     stats.append(
-      stat(String(solved), "fases vencidas"),
-      stat(String(wins), "vitórias"),
-      stat(String(attempts), "tentativas"),
-      stat(formatDuration(totalTime), "tempo total"),
+      stat(String(solved), t("records.completedLevels")),
+      stat(String(wins), t("records.wins")),
+      stat(String(attempts), t("records.attempts")),
+      stat(formatDuration(totalTime), t("records.totalTime")),
     );
     content.append(stats);
     const recentCard = el("div", {
@@ -93,14 +90,14 @@ export function recordsScreen(ctx) {
     });
     recentCard.append(
       el("h2", {
-        text: "Últimas partidas",
+        text: t("records.recentGames"),
       }),
     );
     if (!sessions.length) {
       recentCard.append(
         el("p", {
           class: "muted",
-          text: "Nenhuma partida registrada ainda. Jogue uma fase para começar o histórico.",
+          text: t("records.emptyHistory"),
         }),
       );
     } else {
@@ -127,14 +124,19 @@ export function recordsScreen(ctx) {
             text: label(session),
           }),
           el("small", {
-            text: `${formatDate(session.startedAt)} · ${session.moves} mov · ${session.pushes} empurrões${session.elapsedMs != null ? ` · ${formatDuration(session.elapsedMs)}` : ""}`,
+            text: t("records.sessionSummary", {
+              date: Number.isFinite(session.startedAt) ? sessionDate.format(session.startedAt) : "—",
+              moves: t("count.shortMoves", { count: session.moves }),
+              pushes: t("count.pushes", { count: session.pushes }),
+              time: session.elapsedMs != null ? ` · ${formatDuration(session.elapsedMs)}` : "",
+            }),
           }),
         );
         if (session.hintsUsed) {
           info.append(
             el("small", {
               class: "muted",
-              text: `${session.hintsUsed} dica(s)`,
+              text: t("records.hints", { count: session.hintsUsed }),
             }),
           );
         }
@@ -142,7 +144,7 @@ export function recordsScreen(ctx) {
           info.append(
             el("small", {
               class: "muted",
-              text: "com solver",
+              text: t("records.withSolver"),
             }),
           );
         }
@@ -162,14 +164,14 @@ export function recordsScreen(ctx) {
     });
     bestCard.append(
       el("h2", {
-        text: "Melhores tempos",
+        text: t("records.bestTimes"),
       }),
     );
     if (!best.length) {
       bestCard.append(
         el("p", {
           class: "muted",
-          text: "Ainda não há recordes. Vença uma fase para registrar o seu melhor tempo.",
+          text: t("records.emptyRecords"),
         }),
       );
     } else {
@@ -189,7 +191,7 @@ export function recordsScreen(ctx) {
           }),
           el("span", {
             class: "muted small",
-            text: `${rec.bestMoves ?? "—"} mov`,
+            text: t("count.shortMoves", { count: rec.bestMoves ?? "—" }),
           }),
           el("span", {
             class: "record-time",
@@ -211,7 +213,7 @@ export function recordsScreen(ctx) {
       });
       card.append(
         el("h2", {
-          text: "Mais tentadas",
+          text: t("records.mostAttempted"),
         }),
       );
       const list = el("div", {
@@ -230,7 +232,7 @@ export function recordsScreen(ctx) {
           }),
           el("span", {
             class: "muted small",
-            text: `${rec.attempts} tentativa(s)`,
+            text: t("count.attempts", { count: rec.attempts }),
           }),
         );
         list.append(row);

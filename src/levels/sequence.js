@@ -3,6 +3,7 @@
  * offered after a win (in a collection or in the Journey), and the request
  * that makes the level browser start the Journey right away.
  */
+import { t } from "../i18n/index.js";
 const ORDER_KEY = "nk.order";
 
 /** Rough difficulty score of an XSB level: boxes, plus a small area term. */
@@ -60,7 +61,7 @@ export function orderToggle(rerender) {
   btn.type = "button";
   btn.className = "btn nk-order";
   const enabled = isDifficultyOrder();
-  btn.textContent = enabled ? "Ordem: mais fáceis primeiro  ✓" : "Ordem original do autor";
+  btn.textContent = enabled ? t("levels.easiestFirst") : t("levels.authorOrder");
   btn.onclick = () => {
     try {
       localStorage.setItem(ORDER_KEY, enabled ? "orig" : "diff");

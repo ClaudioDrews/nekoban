@@ -3,6 +3,7 @@
  * visual effects (target glow, sparks, dust, bump shake, confetti, flash).
  * Sprites and the origin are snapped to device pixels to keep pixel art crisp.
  */
+import { t } from "../i18n/index.js";
 import { createCharacterState, drawCharacter } from "./character.js";
 import { Tile } from "../themes.js";
 
@@ -64,7 +65,7 @@ export class Renderer {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d");
     if (!ctx) {
-      throw new Error("Canvas 2D indisponível neste navegador");
+      throw new Error(t("game.noCanvas"));
     }
     this.ctx = ctx;
   }

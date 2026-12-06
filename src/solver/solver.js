@@ -135,15 +135,15 @@ export class Solver {
     ).deadSquare;
     this.markOccupied(level.boxes);
     if (hasSquareDeadlock(level.width, level.height, level.walls, level.targets, this.occupied)) {
-      return this.failure("Posição travada: blocos congelados.");
+      return this.failure("solver.frozenBoxes");
     }
     if (this.hasMatchingDeadlockStatic(level.boxes, goals, tables)) {
-      return this.failure("Posição travada: nem todos os blocos alcançam alvos distintos.");
+      return this.failure("solver.distinctTargets");
     }
     const startBoxes = level.boxes.slice();
     const h0 = this.heuristic(startBoxes);
     if (h0 >= INF) {
-      return this.failure("Sem solução: algum bloco não alcança nenhum alvo.");
+      return this.failure("solver.unreachableTarget");
     }
     const player = this.canonicalPlayer(level.player, this.occupied);
     const start = {
@@ -161,7 +161,7 @@ export class Solver {
     const open = new NodeHeap();
     for (open.push(start); open.size;) {
       if (this.cancelled) {
-        return this.failure("Cancelado.");
+        return this.failure("solver.cancelled");
       }
       const node = open.pop();
       this.nodes++;
@@ -173,10 +173,10 @@ export class Solver {
           elapsedMs: elapsed,
         });
         if (elapsed > timeLimitMs) {
-          return this.failure("Tempo limite atingido antes de encontrar a solução.");
+          return this.failure("solver.timeLimit");
         }
         if (this.nodes > nodeLimit) {
-          return this.failure("Limite de nós atingido antes de encontrar a solução.");
+          return this.failure("solver.nodeLimit");
         }
       }
       if (this.isSolved(node.boxes)) {
@@ -196,7 +196,7 @@ export class Solver {
         }
       }
     }
-    return this.failure("Nenhuma solução encontrada.");
+    return this.failure("solver.noSolution");
   }
 
   cancel() {

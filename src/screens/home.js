@@ -1,6 +1,7 @@
 /**
  * Home screen: theme strip and main menu.
  */
+import { t } from "../i18n/index.js";
 import { clear, el, on } from "../dom.js";
 import { icon } from "../icons.js";
 import { customPack } from "../levels/packs.js";
@@ -28,14 +29,14 @@ export function homeScreen(ctx) {
     }),
     el("div", {
       class: "tag",
-      text: "Empurre as caixas. Não há como puxar.",
+      text: t("home.tagline"),
     }),
   );
   root.append(hero);
   root.append(
     el("div", {
       class: "section-title",
-      text: "Tema",
+      text: t("common.theme"),
     }),
   );
   const strip = el("div", {
@@ -62,7 +63,7 @@ export function homeScreen(ctx) {
         ctx.settings.themeId = theme.id;
         ctx.saveSettings();
         renderStrip();
-        ctx.toast(`Tema "${theme.name}" aplicado`);
+        ctx.toast(t("themes.applied", { name: theme.name }));
       });
       strip.append(chip);
     }
@@ -72,7 +73,7 @@ export function homeScreen(ctx) {
   root.append(
     el("div", {
       class: "section-title",
-      text: "Jogar",
+      text: t("home.play"),
     }),
   );
   const menu = el("div", {
@@ -96,40 +97,40 @@ export function homeScreen(ctx) {
     return btn;
   };
   menu.append(
-    menuItem("target", "Jornada", "Do mais fácil ao mais difícil, direto ao jogo", () => {
+    menuItem("target", t("common.journey"), t("home.journeyDescription"), () => {
       requestJourney();
       ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "solo"), {
-        title: "Jornada",
+        title: t("common.journey"),
       });
     }),
-    menuItem("grid", "Fases", "Mais de 44 mil fases agrupadas por coleção", () => {
+    menuItem("grid", t("common.levels"), t("home.levelsDescription"), () => {
       ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "solo"), {
-        title: "Fases",
+        title: t("common.levels"),
       });
     }),
-    menuItem("split", "Duelo com IA", "Tela dividida: você contra a máquina", () => {
+    menuItem("split", t("common.duel"), t("home.duelDescription"), () => {
       ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "ai"), {
-        title: "Duelo com IA",
+        title: t("common.duel"),
       });
     }),
-    menuItem("pencil", "Editor de fases", "Crie e edite os seus puzzles em ASCII", () => {
+    menuItem("pencil", t("common.editor"), t("home.editorDescription"), () => {
       ctx.app.navigate((screenCtx) => editorScreen(screenCtx), {
-        title: "Minhas fases",
+        title: t("common.myLevels"),
       });
     }),
-    menuItem("bulb", "Recordes", "Seu histórico e os melhores tempos", () => {
+    menuItem("bulb", t("common.records"), t("home.recordsDescription"), () => {
       ctx.app.navigate((screenCtx) => recordsScreen(screenCtx), {
-        title: "Recordes",
+        title: t("common.records"),
       });
     }),
-    menuItem("palette", "Temas", "Spritesheets prontos ou gerados por IA", () => {
+    menuItem("palette", t("common.themes"), t("home.themesDescription"), () => {
       ctx.app.navigate((screenCtx) => themesScreen(screenCtx), {
-        title: "Temas",
+        title: t("common.themes"),
       });
     }),
-    menuItem("settings", "Configurações", "API OpenRouter, som e preferências", () => {
+    menuItem("settings", t("common.settings"), t("home.settingsDescription"), () => {
       ctx.app.navigate((screenCtx) => settingsScreen(screenCtx), {
-        title: "Configurações",
+        title: t("common.settings"),
       });
     }),
   );
@@ -137,13 +138,13 @@ export function homeScreen(ctx) {
   menu.append(
     menuItem(
       "target",
-      "Minhas fases",
+      t("common.myLevels"),
       mine.count
-        ? `${mine.count} fase${mine.count === 1 ? "" : "s"} criada${mine.count === 1 ? "" : "s"}`
-        : "Nenhuma fase ainda — crie a primeira",
+        ? t("home.customLevelCount", { count: mine.count })
+        : t("home.emptyCustomLevels"),
       () => {
         ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "solo", "minhas-fases"), {
-          title: "Minhas fases",
+          title: t("common.myLevels"),
         });
       },
     ),
@@ -156,10 +157,10 @@ export function homeScreen(ctx) {
       style: "margin-top:14px",
     },
     el("h2", {
-      text: "Sobre",
+      text: t("common.about"),
     }),
     el("p", {
-      html: "Fases de <strong>borgar.net</strong>, <strong>sourcecode.se</strong> e <strong>felix-schindler.github.io</strong>. Solver A* inspirado no <strong>dangarfield/sokoban-solver</strong>. O personagem é o <strong>Neko</strong>, um gato com 24 poses. Cada tema traz o ambiente (4×2) e o gato (4×8) — gere o seu com IA via OpenRouter.",
+      html: t("home.credits"),
     }),
   );
   root.append(about);

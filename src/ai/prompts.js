@@ -1,49 +1,73 @@
 /**
- * Prompts used to generate theme sprite sheets with an image model.
+ * Prompts sent to AI models. They are written once, in English, whatever the
+ * interface language: they are instructions for the model, not interface text,
+ * so they do not belong in the translation catalogs (src/i18n/).
  */
-export const TILES_PROMPT = `Você é um designer de sprites para um jogo de empurrar caixas (Nekoban).
 
-Tarefa: crie uma SPRITESHEET (folha de sprites) para o AMBIENTE do tema pedido pelo usuário, usando EXATAMENTE o layout da imagem de referência enviada.
+/** Theme generation: tile sheet (4×2). The player's description is appended. */
+export const TILES_PROMPT = `You are a sprite designer for Nekoban, a box-pushing puzzle game.
 
-REGRAS OBRIGATÓRIAS:
-1. A imagem final deve ser um grid de 4 colunas x 2 linhas (8 tiles) do mesmo tamanho da referência.
-2. A ordem dos tiles é IMUTÁVEL e deve ser:
-   - tile 0 (linha 1, coluna 1): PISO VAZIO / chão liso, vista de cima
-   - tile 1 (linha 1, coluna 2): PAREDE / parede sólida
-   - tile 2 (linha 1, coluna 3): ALVO / quadrado marcado no chão (onde a caixa deve chegar)
-   - tile 3 (linha 1, coluna 4): CAIXA / caixa solta
-   - tile 4 (linha 2, coluna 1): CAIXA SOBRE O ALVO
-   - tile 5 (linha 2, coluna 2): NEKO / o gato visto de cima, parado
-   - tile 6 (linha 2, coluna 3): NEKO SOBRE O ALVO
-   - tile 7 (linha 2, coluna 4): PAREDE VARIANTE / detalhe decorativo de parede
-3. Todos os tiles devem ter o MESMO estilo visual, a MESMA escala e a MESMA perspectiva (top-down / vista de cima).
-4. Fundo totalmente opaco em todos os tiles, sem transparência, sem texto, sem números, sem bordas.
-5. Sem margem entre os tiles: o grid preenche a imagem inteira.
-6. Mantenha o contraste entre piso, parede, alvo, caixa e gato bem claro.
-7. O gato dos tiles 5 e 6 é apenas uma referência de cor: a folha do personagem é gerada separadamente.
+Create a TILE SPRITE SHEET for the requested theme. Match the layout of the reference image exactly.
 
-DESCRIÇÃO DO TEMA PEDIDO PELO USUÁRIO:
+REQUIREMENTS:
+1. Use a grid of 4 columns × 2 rows (8 tiles), matching the dimensions of the reference.
+2. Keep this exact order:
+   - Tile 0 (row 1, column 1): empty floor, seen from above
+   - Tile 1 (row 1, column 2): solid wall
+   - Tile 2 (row 1, column 3): target marked on the floor where a box should go
+   - Tile 3 (row 1, column 4): box off the target
+   - Tile 4 (row 2, column 1): box on a target
+   - Tile 5 (row 2, column 2): Neko the cat, still, seen from above
+   - Tile 6 (row 2, column 3): Neko on a target
+   - Tile 7 (row 2, column 4): decorative wall variant
+3. Use the same style, scale, and top-down perspective for every tile.
+4. Every tile must be fully opaque, with no text, numbers, or borders.
+5. Leave no gaps between tiles. The grid fills the image.
+6. Make the floor, walls, targets, boxes, and cat easy to distinguish.
+7. Neko in tiles 5 and 6 is a color reference. The character sprite sheet is generated separately.
+
+REQUESTED THEME:
 `;
 
-export const NEKO_PROMPT = `Você é um designer de sprites para um jogo de empurrar caixas (Nekoban).
+/** Theme generation: Neko character sheet (4×8). The player's description is appended. */
+export const NEKO_PROMPT = `You are a sprite designer for Nekoban, a box-pushing puzzle game.
 
-Tarefa: crie uma SPRITESHEET DE PERSONAGEM para o tema pedido pelo usuário, usando EXATAMENTE o layout da imagem de referência enviada.
+Create a CHARACTER SPRITE SHEET for the requested theme. Match the layout of the reference image exactly.
 
-REGRAS OBRIGATÓRIAS:
-1. A imagem final deve ser um grid de 4 colunas x 8 linhas (32 células) do mesmo tamanho da referência.
-2. O personagem é o NEKO, um gato. Todas as células mostram o MESMO gato, no MESMO estilo e na MESMA escala, com a mesma pelagem e as mesmas cores do tema pedido.
-3. A ordem das células é IMUTÁVEL e deve ser:
-   - linha 1: (1) sentado, olhando para a câmera; (2) levantando a pata para lavar o rosto; (3) se coçando, pata na cabeça; (4) se coçando, outra pata
-   - linha 2: (1) bocejando, boca aberta; (2) dormindo, deitado com "Zzz"; (3) dormindo, "Zzz" maior; (4) alerta, em pé com as orelhas em pé
-   - linha 3: (1) e (2) andando para CIMA, visto de trás, patas alternando; (3) e (4) andando para BAIXO, de frente, patas alternando
-   - linha 4: (1) e (2) andando para a ESQUERDA, de perfil; (3) e (4) andando para a DIREITA, de perfil
-   - linha 5 e linha 6: podem repetir poses de caminhada
-   - linha 7: (1) e (2) arranhando a parede para CIMA; (3) e (4) arranhando para BAIXO
-   - linha 8: (1) e (2) arranhando a parede para a ESQUERDA; (3) e (4) arranhando para a DIREITA
-4. Cada célula tem o MESMO tamanho e o gato ocupa o centro da célula, com o mesmo tamanho em todas elas.
-5. Fundo TRANSPARENTE nas células (o gato é recortado), sem texto, sem números, sem bordas, sem sombra.
-6. A pelagem deve ter o mesmo estilo do tema pedido (por exemplo: neon = gato ciano com contorno azul-escuro; espaço = gato verde de traje espacial).
-7. Sem margem entre as células: o grid preenche a imagem inteira.
+REQUIREMENTS:
+1. Use a grid of 4 columns × 8 rows (32 cells), matching the dimensions of the reference.
+2. Show the same cat, Neko, in every cell. Keep the style, scale, coat, and colors consistent with the requested theme.
+3. Keep this exact order:
+   - Row 1: (1) sitting and looking at the viewer; (2) lifting a paw to wash its face; (3) scratching its head; (4) scratching with the other paw
+   - Row 2: (1) yawning; (2) lying asleep with Zzz; (3) lying asleep with larger Zzz; (4) standing alert with ears up
+   - Row 3: (1) and (2) walking UP, seen from behind, with alternating paws; (3) and (4) walking DOWN, facing the viewer, with alternating paws
+   - Row 4: (1) and (2) walking LEFT in profile; (3) and (4) walking RIGHT in profile
+   - Rows 5 and 6: may repeat walking poses
+   - Row 7: (1) and (2) scratching a wall above; (3) and (4) scratching a wall below
+   - Row 8: (1) and (2) scratching a wall to the left; (3) and (4) scratching a wall to the right
+4. Cells are equally sized. Center Neko in each cell and keep it the same size throughout.
+5. Use a transparent background with no text, numbers, borders, or shadows.
+6. Match the cat's coat to the theme. For example, a neon cat could be cyan with a dark blue outline, and a space cat could be green in a spacesuit.
+7. Leave no gaps between cells. The grid fills the image.
 
-DESCRIÇÃO DO TEMA PEDIDO PELO USUÁRIO:
+REQUESTED THEME:
 `;
+
+/** Appended after the player's description when generating through OpenRouter. */
+export const TILES_PROMPT_SUFFIX = `IMPORTANT: Return ONLY the 4-column by 2-row sprite sheet, with no text.`;
+export const NEKO_PROMPT_SUFFIX = `IMPORTANT: Return ONLY the 4-column by 8-row character sheet, with no text.`;
+
+/** Appended to a copied prompt, for the player to replace with a theme description. */
+export const THEME_DESCRIPTION_PLACEHOLDER = `I want a theme based on [describe the style here].`;
+
+/** AI duel: system message for the language-model opponent. */
+export const DUEL_INSTRUCTIONS = `You are playing Nekoban. Push the boxes ($) onto the targets (.). ALWAYS respond with a single uppercase letter for the direction of your next move: U = up, D = down, L = left, R = right. Do not push a box into a wall or another box, and avoid getting stuck.`;
+
+/** AI duel: user message for one turn. */
+export function duelTurnPrompt({ board, onTarget, total }) {
+  return `Current board:
+${board}
+
+Boxes on targets: ${onTarget}/${total}.
+What is your next move? Respond with U, D, L, or R only.`;
+}

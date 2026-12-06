@@ -1,16 +1,28 @@
 /**
  * Entry point: mounts the app shell and opens the home screen.
  */
+import { locale, t } from "./i18n/index.js";
 import "./styles.css";
 import { App } from "./app.js";
 import { homeScreen } from "./screens/home.js";
 
+document.documentElement.lang = locale;
+document.querySelector('meta[name="description"]')?.setAttribute("content", t("meta.description"));
+
+if (location.protocol === "https:" || location.protocol === "http:") {
+  const manifest = document.createElement("link");
+  manifest.rel = "manifest";
+  manifest.href = "./manifest.webmanifest";
+  document.head.append(manifest);
+}
+
 const appRoot = document.getElementById("app");
 
 if (!appRoot) {
-  throw new Error("Elemento #app não encontrado");
+  throw new Error(t("app.missingRoot"));
 }
 
+document.getElementById("offline-launch")?.remove();
 const app = new App(appRoot);
 
 const updateAppHeight = () => {

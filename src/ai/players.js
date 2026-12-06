@@ -1,7 +1,9 @@
 /**
  * AI opponents for the duel: local solver or a language model via OpenRouter.
  */
+import { t } from "../i18n/index.js";
 import { chatText } from "./openrouter.js";
+import { DUEL_INSTRUCTIONS, duelTurnPrompt } from "./prompts.js";
 import { DOWN, LEFT, RIGHT, UP } from "../core/directions.js";
 import { getSolver } from "../solver/client.js";
 
@@ -104,7 +106,7 @@ export class SolverPlayer {
       if (options.length) {
         return {
           dir: options[Math.floor(Math.random() * options.length)],
-          note: "explorando",
+          note: t("game.aiExploring"),
         };
       }
     }
@@ -115,7 +117,7 @@ export class SolverPlayer {
     } else {
       return {
         dir,
-        note: `push ${this.planIndex}`,
+        note: t("game.aiPush", { number: this.planIndex }),
       };
     }
   }
@@ -148,25 +150,14 @@ export class LlmPlayer {
     const ascii = boardToAscii(board);
     const total = board.boxes.length;
     const onTarget = board.boxesOnTarget();
-    const system = [
-      "Você é um jogador de Nekoban. Empurre as caixas ($) para os alvos (.).",
-      "Responda SEMPRE com uma única letra maiúscula indicando a direção do próximo movimento:",
-      "U = cima, D = baixo, L = esquerda, R = direita.",
-      "Não empurre uma caixa para uma parede ou para outra caixa, e nunca fique preso.",
-    ].join(" ");
-    const prompt = `Tabuleiro atual:
-${ascii}
-
-Caixas: ${onTarget}/${total} no alvo.
-Qual é o próximo movimento? Responda só com U, D, L ou R.`;
     const messages = [
       {
         role: "system",
-        content: system,
+        content: DUEL_INSTRUCTIONS,
       },
       {
         role: "user",
-        content: prompt,
+        content: duelTurnPrompt({ board: ascii, onTarget, total }),
       },
     ];
     for (const msg of this.history.slice(-4)) {
@@ -187,7 +178,7 @@ Qual é o próximo movimento? Responda só com U, D, L ou R.`;
       board.undo();
       return {
         dir,
-        note: "modelo",
+        note: t("game.aiModel"),
       };
     }
   }

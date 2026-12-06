@@ -2,6 +2,7 @@
  * Minimal OpenRouter client (chat, image generation, model list).
  * The API key never leaves the browser except to openrouter.ai.
  */
+import { t } from "../i18n/index.js";
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 export class OpenRouterError extends Error {
@@ -14,7 +15,7 @@ export class OpenRouterError extends Error {
 
 async function openRouterRequest(body, config) {
   if (!config.apiKey) {
-    throw new OpenRouterError("Informe uma chave da API OpenRouter nas configurações.");
+    throw new OpenRouterError(t("openRouter.keyRequired"));
   }
   const headers = {
     Authorization: `Bearer ${config.apiKey}`,
@@ -34,7 +35,7 @@ async function openRouterRequest(body, config) {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new OpenRouterError("Não foi possível falar com o OpenRouter. Verifique a conexão.");
+    throw new OpenRouterError(t("openRouter.networkFailed"));
   }
   if (!res.ok) {
     let detail = "";
@@ -42,7 +43,7 @@ async function openRouterRequest(body, config) {
       const data = await res.json();
       detail = data?.error?.message ?? data?.message ?? "";
     } catch {}
-    throw new OpenRouterError(detail || `OpenRouter respondeu ${res.status}.`, res.status);
+    throw new OpenRouterError(detail || t("openRouter.httpError", { status: res.status }), res.status);
   }
   return res.json();
 }
@@ -110,7 +111,7 @@ export async function generateImage(prompt, referenceImage, config) {
     }
     const res = await fetch(url);
     if (!res.ok) {
-      throw new OpenRouterError("Não foi possível baixar a imagem gerada.");
+      throw new OpenRouterError(t("openRouter.imageDownloadFailed"));
     }
     const blob = await res.blob();
     return await blobToDataUrl(blob);
@@ -118,8 +119,8 @@ export async function generateImage(prompt, referenceImage, config) {
   const text = typeof message?.content == "string" ? message.content : "";
   throw new OpenRouterError(
     text
-      ? `O modelo respondeu com texto em vez de imagem: ${text.slice(0, 180)}`
-      : "O modelo não devolveu uma imagem. Tente outro modelo de imagem.",
+      ? t("openRouter.textInsteadOfImage", { text: text.slice(0, 180) })
+      : t("openRouter.noImage"),
   );
 }
 
@@ -157,7 +158,7 @@ function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Falha ao converter a imagem"));
+    reader.onerror = () => reject(new Error(t("openRouter.imageConversionFailed")));
     reader.readAsDataURL(blob);
   });
 }
@@ -182,7 +183,7 @@ export async function listModels(config) {
     },
   });
   if (!res.ok) {
-    throw new OpenRouterError(`Não foi possível listar os modelos (${res.status}).`);
+    throw new OpenRouterError(t("openRouter.listFailed", { status: res.status }));
   }
   const data = await res.json();
   return (data?.data ?? []).map((m) => {

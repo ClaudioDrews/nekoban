@@ -1,6 +1,7 @@
 /**
  * App shell: top bar, screen stack and navigation.
  */
+import { t } from "./i18n/index.js";
 import { clear, el, on } from "./dom.js";
 import { icon } from "./icons.js";
 import { loadSettings, saveSettings } from "./storage.js";
@@ -30,7 +31,7 @@ export class App {
       {
         class: "icon-btn",
         type: "button",
-        "aria-label": "Voltar",
+        "aria-label": t("common.back"),
       },
       icon("back"),
     );
@@ -124,7 +125,7 @@ export class App {
       this.currentRoute = route;
       this.screenEl.append(screen.el);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Erro ao abrir a tela";
+      const message = err instanceof Error ? err.message : t("app.openError");
       this.screenEl.append(
         el(
           "div",
@@ -137,7 +138,7 @@ export class App {
               class: "card",
             },
             el("h2", {
-              text: "Ops!",
+              text: t("app.errorTitle"),
             }),
             el("p", {
               text: message,

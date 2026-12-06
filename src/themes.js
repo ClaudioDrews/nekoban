@@ -2,6 +2,7 @@
  * Themes: built-in sprite sheets, custom (AI-generated) themes, image loading
  * and sheet normalisation. A theme has two sheets: tiles (4×2) and Neko (4×8).
  */
+import { t } from "./i18n/index.js";
 import { getCustomThemes } from "./storage.js";
 import candyTiles from "./assets/themes/candy-tiles.png";
 import candyNeko from "./assets/themes/candy-neko.png";
@@ -38,7 +39,7 @@ export var Tile = ((Tile) => {
 const BUILTIN_THEMES = [
   {
     id: "classic",
-    name: "Clássico",
+    name: t("themes.classic"),
     image: classicTiles,
     character: classicNeko,
     cols: 4,
@@ -48,7 +49,7 @@ const BUILTIN_THEMES = [
   },
   {
     id: "neon",
-    name: "Neon",
+    name: t("themes.neon"),
     image: neonTiles,
     character: neonNeko,
     cols: 4,
@@ -58,7 +59,7 @@ const BUILTIN_THEMES = [
   },
   {
     id: "candy",
-    name: "Candy",
+    name: t("themes.candy"),
     image: candyTiles,
     character: candyNeko,
     cols: 4,
@@ -68,7 +69,7 @@ const BUILTIN_THEMES = [
   },
   {
     id: "space",
-    name: "Espaço",
+    name: t("themes.space"),
     image: spaceTiles,
     character: spaceNeko,
     cols: 4,
@@ -78,7 +79,7 @@ const BUILTIN_THEMES = [
   },
   {
     id: "lava",
-    name: "Lava",
+    name: t("themes.lava"),
     image: lavaTiles,
     character: lavaNeko,
     cols: 4,
@@ -88,7 +89,7 @@ const BUILTIN_THEMES = [
   },
   {
     id: "minimal",
-    name: "Minimal",
+    name: t("themes.minimal"),
     image: minimalTiles,
     character: minimalNeko,
     cols: 4,
@@ -145,7 +146,7 @@ export function loadThemeImage(theme) {
         imageCache.set(src, img);
         resolve(img);
       };
-      img.onerror = () => reject(new Error(`Não foi possível carregar o tema "${theme.name}"`));
+      img.onerror = () => reject(new Error(t("themes.loadFailed", { name: theme.name })));
       img.src = src;
     });
   }
@@ -174,7 +175,7 @@ export function loadCharacterSheet(theme) {
         resolve(img);
       };
       img.onerror = () =>
-        reject(new Error(`Não foi possível carregar o personagem do tema "${theme.name}"`));
+        reject(new Error(t("themes.characterLoadFailed", { name: theme.name })));
       img.src = src;
     });
   }
@@ -184,9 +185,58 @@ async function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Falha ao carregar a imagem gerada"));
+    img.onerror = () => reject(new Error(t("themes.imageLoadFailed")));
     img.src = src;
   });
+}
+
+export async function renderThemeGuide(kind) {
+  const isNeko = kind === "neko";
+  const source = await loadImage(isNeko ? GUIDE_NEKO : GUIDE_TILES);
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const font = "14px system-ui, sans-serif";
+  const rows = isNeko
+    ? [
+        [1, "guides.nekoFirstRow"],
+        [2, "guides.nekoSecondRow"],
+        [3, "guides.nekoThirdRow"],
+        [4, "guides.nekoFourthRow"],
+        [7, "guides.nekoSeventhRow"],
+        [8, "guides.nekoEighthRow"],
+      ]
+    : [
+        [1, "guides.tilesFirstRow"],
+        [2, "guides.tilesSecondRow"],
+      ];
+  const textLeft = isNeko ? 280 : 12;
+  const textTop = isNeko ? 50 : 145;
+  const rowHeight = isNeko ? 30 : 22;
+  const lines = rows.map(([number, key]) => `${t("guides.row", { number })} · ${t(key)}`);
+  if (isNeko) {
+    lines.push(t("guides.nekoRepeatedRows"));
+  }
+  const title = t(isNeko ? "themes.nekoSheet" : "themes.tilesSheet");
+
+  ctx.font = font;
+  const textWidth = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  canvas.width = Math.max(source.naturalWidth, Math.ceil(textLeft + textWidth + 12));
+  canvas.height = source.naturalHeight;
+  ctx.fillStyle = "#131318";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (isNeko) {
+    // Copy the sprite grid without the captions baked into the source image.
+    ctx.drawImage(source, 12, 34, 256, 512, 12, 34, 256, 512);
+    ctx.fillStyle = "#ffd34e";
+    ctx.font = "16px system-ui, sans-serif";
+    ctx.fillText(title, 12, 21);
+  } else {
+    ctx.drawImage(source, 0, 0, 256, 128, 0, 0, 256, 128);
+  }
+  ctx.fillStyle = "#ececf1";
+  ctx.font = font;
+  lines.forEach((line, index) => ctx.fillText(line, textLeft, textTop + index * rowHeight));
+  return canvas.toDataURL("image/png");
 }
 
 async function normalizeSheet(src, cols, rows) {

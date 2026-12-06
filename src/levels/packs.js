@@ -2,6 +2,7 @@
  * Level packs (collections) built from the catalog, with a fallback to the
  * legacy per-pack scripts, plus the user's own levels as a pack.
  */
+import { t } from "../i18n/index.js";
 import { loadCatalog } from "../catalog/load.js";
 import { getCustomLevels, getProgress, getRecords, saveRecords } from "../storage.js";
 
@@ -19,7 +20,7 @@ function loadScript(src) {
     script.src = src;
     script.async = false;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Não foi possível carregar "${src}"`));
+    script.onerror = () => reject(new Error(t("packs.scriptLoadFailed", { url: src })));
     document.head.append(script);
   });
 }
@@ -35,7 +36,7 @@ async function loadLegacyPack(id) {
   }
   const pack = legacyPackRegistry()[id];
   if (!pack) {
-    throw new Error(`Grupo "${id}" indisponível.`);
+    throw new Error(t("packs.unavailable", { id }));
   }
   legacyPacks.set(id, pack);
   return pack;
@@ -80,7 +81,7 @@ export async function loadPackIndex() {
       categories: categoryList,
     };
   } catch (err) {
-    console.warn("Catálogo v2 indisponível, usando os pacotes legados.", err);
+    console.warn(t("packs.legacyFallback"), err);
     if (!loadedScripts.has("index")) {
       await loadScript(resolveUrl("build/levels-js/index.js"));
       loadedScripts.add("index");
@@ -88,7 +89,7 @@ export async function loadPackIndex() {
     const legacy = legacyPackRegistry().index;
     if (!legacy) {
       throw new Error(
-        "Catálogo indisponível: nem o catálogo v2 nem os pacotes em build/levels-js/ foram encontrados.",
+        t("packs.catalogMissing"),
       );
     }
     return legacy;
@@ -100,7 +101,7 @@ export async function loadPack(id) {
     const catalog = await getCatalog();
     const collection = catalog.collection(id);
     if (!collection) {
-      throw new Error(`Grupo "${id}" não encontrado no catálogo.`);
+      throw new Error(t("packs.notFound", { id }));
     }
     const pack = packInfo(collection);
     const levels = catalog.entriesOf(id).map((entry) => {
@@ -117,7 +118,7 @@ export async function loadPack(id) {
       levels,
     };
   } catch (err) {
-    console.warn(`Usando o pacote legado "${id}".`, err);
+    console.warn(t("packs.usingLegacy", { id }), err);
     return loadLegacyPack(id);
   }
 }
@@ -129,11 +130,11 @@ export function customPack() {
   }));
   return {
     id: "minhas-fases",
-    name: "Minhas fases",
-    author: "Você",
+    name: t("common.myLevels"),
+    author: t("packs.userAuthor"),
     source: "custom",
     count: levels.length,
-    category: "Minhas fases",
+    category: t("common.myLevels"),
     order: 0,
     levels,
   };
