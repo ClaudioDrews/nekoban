@@ -19,6 +19,7 @@ import { findHintPush } from "../solver/hint.js";
 import { recordSession } from "../storage.js";
 import { getTheme, loadCharacterSheet, loadThemeImage } from "../themes.js";
 import { showModal, toast } from "../ui.js";
+import { onInputTypeChange, touchControlsVisible } from "../input-mode.js";
 import { markSolved } from "./levels.js";
 import { themesScreen } from "./themes.js";
 
@@ -904,6 +905,21 @@ export function gameScreen(ctx, params) {
   });
   side.append(levelsBtn, themeBtn, infoBtn);
   controls.append(dpad, side);
+  // On-screen controls: shown to touch players (or always/never, per setting).
+  // Without them the board takes their space, and the side buttons join the
+  // toolbar above so they stay reachable.
+  const applyTouchControls = () => {
+    const visible = touchControlsVisible(ctx.settings.touchControls);
+    root.classList.toggle("no-touch-controls", !visible);
+    if (visible && side.parentElement !== controls) {
+      controls.append(side);
+      measurePad();
+    } else if (!visible && side.parentElement !== bar) {
+      bar.append(side);
+    }
+  };
+  applyTouchControls();
+  const stopWatchingInput = onInputTypeChange(applyTouchControls);
   const pointers = new Map();
   let pinchDist = 0;
   let drag = null;
@@ -1330,6 +1346,7 @@ export function gameScreen(ctx, params) {
     onResume: resumeClock,
     destroy() {
       window.removeEventListener("keydown", onKeyDown);
+      stopWatchingInput();
       destroyed = true;
       if (session && !sessionSaved && board.moves > 0) {
         session.completed = false;

@@ -75,6 +75,7 @@ const DEFAULT_SETTINGS = {
   hapticsEnabled: true,
   showGrid: false,
   animationSpeed: 1,
+  touchControls: "auto", // on-screen controls: "auto" (touch only), "always" or "never"
   openRouterKey: "",
   openRouterModel: "google/gemini-2.5-flash",
   openRouterImageModel: "google/gemini-2.5-flash-image",

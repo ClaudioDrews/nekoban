@@ -276,6 +276,52 @@ export function settingsScreen(ctx) {
   });
   speedRow.append(speedSelect);
   gameCard.append(speedRow);
+  const touchRow = el("div", {
+    class: "row between",
+    style: "padding:9px 0;border-bottom:1px solid var(--line)",
+  });
+  const touchLabelId = "touch-controls-label";
+  touchRow.append(
+    el(
+      "div",
+      {
+        class: "grow",
+      },
+      el("div", {
+        id: touchLabelId,
+        text: t("settings.touchControls"),
+      }),
+      el("div", {
+        class: "muted small",
+        text: t("settings.touchControlsDescription"),
+      }),
+    ),
+  );
+  const touchSelect = el("select", {
+    class: "input",
+    style: "width:auto;min-width:140px",
+    "aria-labelledby": touchLabelId,
+  });
+  for (const [value, label] of [
+    ["auto", t("settings.touchControlsAuto")],
+    ["always", t("settings.touchControlsAlways")],
+    ["never", t("settings.touchControlsNever")],
+  ]) {
+    const option = el("option", {
+      value,
+      text: label,
+    });
+    if ((ctx.settings.touchControls ?? "auto") === value) {
+      option.selected = true;
+    }
+    touchSelect.append(option);
+  }
+  on(touchSelect, "change", () => {
+    ctx.settings.touchControls = touchSelect.value;
+    ctx.saveSettings();
+  });
+  touchRow.append(touchSelect);
+  gameCard.append(touchRow);
   const sideRow = el("div", {
     class: "row between",
     style: "padding:9px 0;border-bottom:1px solid var(--line)",

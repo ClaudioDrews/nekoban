@@ -2,6 +2,7 @@
  * Entry point: mounts the app shell and opens the home screen.
  */
 import { locale, t } from "./i18n/index.js";
+import "./input-mode.js"; // start tracking touch vs. keyboard and mouse from the first input
 import "./styles.css";
 import { App } from "./app.js";
 import { homeScreen } from "./screens/home.js";

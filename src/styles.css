@@ -523,6 +523,7 @@ select.input {
 .game-bar {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   justify-content: center;
   padding: 8px 10px 4px;
@@ -611,6 +612,21 @@ select.input {
 .side-actions .icon-btn {
   width: 52px;
   height: 52px;
+}
+/* Without on-screen controls (keyboard and mouse play): hide the pad and
+   show the side buttons in the toolbar, after a small gap. */
+.game.no-touch-controls .controls {
+  display: none;
+}
+.game-bar .side-actions {
+  flex-direction: row;
+  gap: 6px;
+  margin-left: 10px;
+}
+.game-bar .side-actions .icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
 }
 .editor-grid {
   display: grid;
