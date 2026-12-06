@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mais um Sokoban para celular, com o gato Neko e alguns recursos de IA.",
+  "description": "Sokoban starring Neko, the classic desktop cat, for phones and desktops, in English and Portuguese.",
   "author": "Claudio Drews <21au6i06R3w55891@proton.me>",
   "license": "MIT",
   "scripts": {
