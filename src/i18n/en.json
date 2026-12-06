@@ -313,6 +313,7 @@
   "shortcuts.moveNeko": "Move Neko",
   "shortcuts.nextControl": "Next or previous control",
   "shortcuts.title": "Keyboard shortcuts",
+  "shortcuts.zoom": "Zoom in or out (also the mouse wheel)",
   "solver.cancelled": "Cancelled.",
   "solver.distinctTargets": "Deadlock: the boxes can't all reach separate targets.",
   "solver.frozenBoxes": "Deadlock: some boxes are stuck.",

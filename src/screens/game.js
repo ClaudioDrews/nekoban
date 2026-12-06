@@ -192,9 +192,11 @@ export function gameScreen(ctx, params) {
   const clockInterval = window.setInterval(updateClock, 500);
   let startedPerf = performance.now();
   let undos = 0;
+  let refreshHover = () => {}; // set up with the mouse handlers below
   const updateHud = () => {
     movesPill.textContent = t("count.shortMoves", { count: board.moves });
     pushesPill.textContent = t("count.pushes", { count: board.pushes });
+    refreshHover();
   };
   const tryMove = (dir) => {
     if (finished || solving) {
@@ -716,16 +718,26 @@ export function gameScreen(ctx, params) {
       updateHud();
     }
   });
-  // Show each button's key in its tooltip, and tell assistive technology.
-  for (const [btn, keys] of [
-    [undoBtn, "Z"],
-    [redoBtn, "Y"],
-    [restartBtn, "R"],
-    [hintBtn, "H"],
-  ]) {
-    btn.title = `${btn.getAttribute("aria-label")} (${keys})`;
-    btn.setAttribute("aria-keyshortcuts", keys);
-  }
+  // Each button gets a text label and its key. Both are hidden in the
+  // compact toolbar and shown in the wide layout's side panel; the key is
+  // always in the tooltip and announced to assistive technology.
+  const labelButton = (btn, keys) => {
+    const label = btn.getAttribute("aria-label");
+    btn.append(el("span", { class: "btn-label", text: label, "aria-hidden": "true" }));
+    if (keys) {
+      btn.append(el("kbd", { class: "btn-key", text: keys, "aria-hidden": "true" }));
+      btn.title = `${label} (${keys})`;
+      btn.setAttribute("aria-keyshortcuts", keys);
+    } else {
+      btn.title = label;
+    }
+  };
+  labelButton(undoBtn, "Z");
+  labelButton(redoBtn, "Y");
+  labelButton(restartBtn, "R");
+  labelButton(hintBtn, "H");
+  labelButton(solveBtn);
+  labelButton(zoomBtn, "0");
   on(restartBtn, "click", () => restart());
   on(hintBtn, "click", () => applyHint());
   on(solveBtn, "click", () => void showSolution());
@@ -904,10 +916,16 @@ export function gameScreen(ctx, params) {
     });
   });
   side.append(levelsBtn, themeBtn, infoBtn);
+  labelButton(levelsBtn);
+  labelButton(themeBtn);
+  labelButton(infoBtn);
   controls.append(dpad, side);
   // On-screen controls: shown to touch players (or always/never, per setting).
   // Without them the board takes their space, and the side buttons join the
   // toolbar above so they stay reachable.
+  // Wide layout (keyboard and mouse on a landscape screen): the board on the
+  // left and a side panel on the right with the score and labeled actions.
+  const WIDE_MIN_WIDTH = 860;
   const applyTouchControls = () => {
     const visible = touchControlsVisible(ctx.settings.touchControls);
     root.classList.toggle("no-touch-controls", !visible);
@@ -917,7 +935,16 @@ export function gameScreen(ctx, params) {
     } else if (!visible && side.parentElement !== bar) {
       bar.append(side);
     }
+    const width = window.innerWidth;
+    const wide = !visible && width >= WIDE_MIN_WIDTH && width > window.innerHeight * 1.1;
+    root.classList.toggle("wide", wide);
+    if (wide && hud.parentElement !== bar) {
+      bar.prepend(hud);
+    } else if (!wide && hud.parentElement !== stage) {
+      stage.append(hud);
+    }
   };
+  window.addEventListener("resize", applyTouchControls);
   applyTouchControls();
   const stopWatchingInput = onInputTypeChange(applyTouchControls);
   const pointers = new Map();
@@ -1023,6 +1050,63 @@ export function gameScreen(ctx, params) {
     pinchDist = 0;
     drag = null;
   });
+  // Mouse wheel (or touchpad pinch, which browsers send as ctrl+wheel) zooms
+  // around the pointer, like the two-finger pinch on touch screens.
+  on(
+    canvas,
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      const pt = localPoint(event);
+      const scale = event.deltaMode === 1 ? 16 : 1; // lines to pixels
+      renderer.zoomBy(Math.exp(-event.deltaY * scale * (event.ctrlKey ? 0.01 : 0.0015)), pt.x, pt.y);
+    },
+    { passive: false },
+  );
+  // Mouse hover: preview where a click would send Neko (the path, or the box
+  // a click would push), so mouse players see the result before clicking.
+  let hoverCell = -1;
+  refreshHover = () => {
+    if (hoverCell < 0 || finished || solving || pausedAt) {
+      renderer.setHover(null);
+      return;
+    }
+    if (board.boxIndexAt(hoverCell) >= 0) {
+      renderer.setHover({ target: hoverCell, cells: [] });
+      return;
+    }
+    const path = hoverCell === board.player ? null : board.pathTo(hoverCell);
+    if (!path || !path.length) {
+      renderer.setHover(null);
+      return;
+    }
+    const cells = [];
+    let cell = board.player;
+    for (const dir of path.slice(0, -1)) {
+      cell += DX[dir] + DY[dir] * board.width;
+      cells.push(cell);
+    }
+    renderer.setHover({ target: hoverCell, cells });
+  };
+  on(canvas, "pointermove", (event) => {
+    if (event.pointerType !== "mouse" || pointers.size > 0) {
+      return;
+    }
+    const pt = localPoint(event);
+    const cell = cellIndex(renderer.pointToCell(pt.x, pt.y));
+    if (cell !== hoverCell) {
+      hoverCell = cell;
+      refreshHover();
+    }
+  });
+  on(canvas, "pointerleave", () => {
+    hoverCell = -1;
+    refreshHover();
+  });
+  const zoomFromKeys = (factor) => {
+    const rect = canvas.getBoundingClientRect();
+    renderer.zoomBy(factor, rect.width / 2, rect.height / 2);
+  };
   const cellIndex = (pos) =>
     pos.cx < 0 || pos.cy < 0 || pos.cx >= board.width || pos.cy >= board.height
       ? -1
@@ -1264,6 +1348,15 @@ export function gameScreen(ctx, params) {
       redoBtn.click();
     } else if (key === "r" || key === "R") {
       restartBtn.click();
+    } else if (key === "+" || key === "=") {
+      event.preventDefault();
+      zoomFromKeys(1.25);
+    } else if (key === "-" || key === "_") {
+      event.preventDefault();
+      zoomFromKeys(0.8);
+    } else if (key === "0") {
+      event.preventDefault();
+      renderer.resetView();
     } else if (key === "h" || key === "H") {
       event.preventDefault();
       hintBtn.click();
@@ -1339,6 +1432,8 @@ export function gameScreen(ctx, params) {
       ["Y", t("game.redo")],
       ["R", t("game.restart")],
       ["H", t("game.hint")],
+      ["+ / -", t("shortcuts.zoom")],
+      ["0", t("game.adjustZoom")],
       ["Esc / P", t("game.pause")],
     ],
     onEscape: () => showPause(),
@@ -1346,6 +1441,7 @@ export function gameScreen(ctx, params) {
     onResume: resumeClock,
     destroy() {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", applyTouchControls);
       stopWatchingInput();
       destroyed = true;
       if (session && !sessionSaved && board.moves > 0) {

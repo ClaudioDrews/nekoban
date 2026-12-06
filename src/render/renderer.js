@@ -61,6 +61,9 @@ export class Renderer {
   shakeAt;
   shakeDir;
 
+  /** Mouse hover preview: { target, cells } (cells = the walk path), or null. */
+  hover = null;
+
   constructor(canvas) {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d");
@@ -289,6 +292,12 @@ export class Renderer {
     return this.zoom;
   }
 
+  /** Shows where a click would send Neko: the target cell and the path to it. */
+  setHover(hover) {
+    this.hover = hover;
+    this.draw();
+  }
+
   debugPositions() {
     return {
       player: this.playerVec(),
@@ -392,6 +401,28 @@ export class Renderer {
         const sy = origin.y + y * size;
         this.drawSprite(Tile.Wall, sx, sy, size);
       }
+    }
+    if (this.hover && !this.animFrom) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 213, 79, 0.55)";
+      for (const cell of this.hover.cells) {
+        const cx = origin.x + ((cell % board.width) + 0.5) * size;
+        const cy = origin.y + (Math.floor(cell / board.width) + 0.5) * size;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(1.5, size * 0.07), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tx = this.hover.target % board.width;
+      const ty = Math.floor(this.hover.target / board.width);
+      ctx.strokeStyle = "rgba(255, 213, 79, 0.9)";
+      ctx.lineWidth = Math.max(1.5, size * 0.05);
+      ctx.strokeRect(
+        origin.x + tx * size + size * 0.1,
+        origin.y + ty * size + size * 0.1,
+        size * 0.8,
+        size * 0.8,
+      );
+      ctx.restore();
     }
     if (this.opts.highlight != null) {
       const hx = this.opts.highlight % board.width;

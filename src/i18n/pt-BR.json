@@ -320,6 +320,7 @@
   "shortcuts.moveNeko": "Mover o Neko",
   "shortcuts.nextControl": "Próximo controle ou anterior",
   "shortcuts.title": "Atalhos de teclado",
+  "shortcuts.zoom": "Aproximar ou afastar (também a roda do mouse)",
   "solver.cancelled": "Cancelado.",
   "solver.distinctTargets": "Posição travada: nem todos os blocos alcançam alvos distintos.",
   "solver.frozenBoxes": "Posição travada: blocos congelados.",
