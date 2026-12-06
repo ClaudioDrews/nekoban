@@ -1,101 +1,126 @@
 # Nekoban
 
-Mais um Sokoban — desta vez com o **Neko** empurrando as caixas.
+Yet another Sokoban, this time with **Neko** pushing the boxes.
 
-*A mobile-first Sokoban for the browser, starring Neko, the classic desktop cat. Interface in Brazilian Portuguese.*
+*Sokoban para o navegador com o Neko, o gato clássico de desktop. Interface em português e inglês.*
+
+**Play it now:** [claudiodrews.github.io/nekoban](https://claudiodrews.github.io/nekoban/)
 
 <p align="center">
-  <img src="screenshots/menu.png" alt="Tela inicial do Nekoban" width="270">
+  <img src="screenshots/desktop.png" alt="Nekoban on a desktop: the board on the left, stats and labeled actions with their keys on the right" width="640">
+</p>
+<p align="center">
+  <img src="screenshots/menu.png" alt="Nekoban home screen on a phone" width="220">
   &nbsp;&nbsp;
-  <img src="screenshots/jogo.png" alt="Neko numa fase do Microban" width="270">
+  <img src="screenshots/jogo.png" alt="Neko in a Microban level on a phone, with the direction pad" width="220">
 </p>
 
-Nekoban é o Sokoban de sempre: empurrar caixas até os alvos, sem poder puxar. Foi feito para jogar no celular, pelo navegador, com uma mão só. A diferença está no protagonista, o gato Neko dos velhos programas de desktop, e em alguns recursos de IA opcionais: um solver que dá dicas e resolve fases, um duelo contra a máquina e um gerador de temas.
+Nekoban is the Sokoban you know: push every box onto a target, and you can never pull. It plays in the browser on phones, tablets, laptops and desktops, and it adapts to each: touch controls on a phone, keyboard and mouse on a computer. The star is Neko, the cat from the old desktop programs, and there are some optional AI features: a solver that gives hints and solves levels, a duel against the computer, and a theme generator.
 
-## Como jogar
+## How to play
 
-- **Offline:** baixe [`docs/nekoban-offline.html`](docs/nekoban-offline.html) (~5 MB) e abra com dois cliques. É um arquivo único, com todas as fases embutidas: funciona sem internet e sem servidor, e pode ser copiado ou enviado sozinho.
-- **Online:** a pasta [`docs/`](docs/) é o site pronto. No GitHub, em *Settings → Pages*, escolha *Deploy from a branch*, branch `main`, pasta `/docs`. A versão de arquivo único também fica disponível no site, em `/nekoban-offline.html`.
+- **Online:** open [claudiodrews.github.io/nekoban](https://claudiodrews.github.io/nekoban/). Served over HTTPS, it can be added to a phone's home screen.
+- **Offline:** download [`docs/nekoban-offline.html`](docs/nekoban-offline.html) (~5 MB) and double-click it. It is a single file with every level inside: it works without internet or a server, and you can copy or send it on its own. It is also on the site, at `/nekoban-offline.html`.
 
-Funciona em navegadores atuais (o catálogo é descompactado com `DecompressionStream`). Servido por HTTP, o jogo pode ser adicionado à tela inicial do celular.
+It works in current browsers (the catalog is unpacked with `DecompressionStream`).
 
-## Recursos
+## Features
 
-- **Mais de 44 mil fases** de três coleções (borgar.net, sourcecode.se e Felix Schindler), agrupadas por coleção e pacote, da mais fácil à mais difícil (ou na ordem do autor).
-- **Jornada:** o catálogo inteiro em ordem de dificuldade, retomando da primeira fase não concluída.
-- **Busca** por nome da fase, da coleção ou pelo próprio desenho em ASCII.
-- **Ficha da fase:** origem, em quantas coleções aparece e a dificuldade, quando a fonte informa.
-- **Recordes e histórico:** melhores tempos, fases mais tentadas e últimas partidas.
-- **Editor de fases** em ASCII (formato XSB), com as criações guardadas em *Minhas fases*.
-- **Solver A\*** local: *Dica* sugere o próximo passo e *Resolver* mostra a solução completa com reprodução automática.
-- **Temas:** seis prontos (Clássico, Neon, Candy, Espaço, Lava, Minimal) e a opção de gerar novos com IA.
-- **Duelo com IA** em tela dividida: você contra o solver local ou contra um modelo de linguagem.
-- **Controles para uma mão:** direcional, toque para andar, arrastar para empurrar, pinça para zoom. Animações, desfazer e refazer.
+- **Two languages:** English and Brazilian Portuguese, picked from the browser's language.
+- **Over 44,000 levels** from three collections (borgar.net, sourcecode.se and Felix Schindler), grouped by collection and pack, from easiest to hardest (or in the author's order).
+- **Journey:** the whole catalog in order of difficulty, resuming from the first level you have not solved.
+- **Search** by level name, collection, or the level's own ASCII drawing.
+- **Level details:** where a level comes from, how many collections include it, and its difficulty when the source gives one.
+- **Records and history:** best times, most-tried levels and recent games.
+- **Level editor** in ASCII (XSB format), with your levels kept under *My levels*.
+- **Local A\* solver:** *Hint* suggests the next step, and *Solve* shows the full solution and plays it back.
+- **Themes:** six built-in ones (Classic, Neon, Candy, Space, Lava, Minimal) and new ones generated with AI.
+- **AI duel** in split screen: you against the local solver or a language model.
+- **Controls for every screen:**
+  - *Phone:* direction pad, tap to walk, drag to push, pinch to zoom, all with one hand.
+  - *Desktop:* on a wide screen, a side panel shows the stats and every action with its key. The mouse wheel zooms the board, and hovering a cell previews Neko's path to it.
+  - *Keyboard:* the whole game, menus included, works without a mouse (see below).
+  - The on-screen controls show only while you use touch; *Settings* can keep them always on or off.
 
-Todo o progresso fica no próprio navegador (`localStorage`). Não há servidor nem conta.
+All progress stays in your browser (`localStorage`). There is no server and no account.
 
-### Teclado
+### Keyboard
 
-| Tecla | Ação |
+Press `?` on any screen to see its shortcuts.
+
+| Key | In a level |
 | --- | --- |
-| Setas / WASD | Mover |
-| Z | Desfazer |
-| Y | Refazer |
-| R | Reiniciar a fase |
+| Arrows / WASD | Move Neko |
+| Z / U / Backspace | Undo |
+| Y | Redo |
+| R | Restart the level |
+| H | Hint |
+| + / − | Zoom in / out |
+| 0 | Reset the zoom |
+| Esc / P | Pause |
 
-## Recursos de IA (opcionais)
+| Key | In the menus |
+| --- | --- |
+| Tab / Shift+Tab | Next / previous control |
+| Arrows | Move the focus around the screen |
+| Enter / Space | Activate |
+| Esc | Go back |
 
-Sem configurar nada, o jogo funciona inteiro: dicas, soluções e o adversário do duelo usam o solver A* local.
+## AI features (optional)
 
-Com uma chave da [OpenRouter](https://openrouter.ai) (em *Configurações* ou *Temas → OpenRouter*), dá para:
+The whole game works without any setup: hints, solutions and the duel opponent use the local A\* solver.
 
-- **Duelar contra um LLM.** O modelo de texto padrão é `google/gemini-2.5-flash` e pode ser trocado.
-- **Gerar temas.** Descreva o estilo e o gerador faz duas chamadas a um modelo de imagem (padrão `google/gemini-2.5-flash-image`): uma para a folha do ambiente (4×2 blocos de 64 px) e outra para a do Neko (4×8 quadros de 32 px, com 24 poses). Também é possível baixar os guias, copiar os prompts e gerar as folhas em outra ferramenta.
+With an [OpenRouter](https://openrouter.ai) key (in *Settings* or *Themes → OpenRouter*) you can also:
 
-A chave fica guardada só no navegador e é enviada diretamente à OpenRouter; o custo das chamadas sai da sua conta lá.
+- **Duel a language model.** The default text model is `google/gemini-2.5-flash`, and you can change it.
+- **Generate themes.** Describe a style, and the generator makes two calls to an image model (default `google/gemini-2.5-flash-image`): one for the tile sheet (4×2 tiles of 64 px) and one for Neko (4×8 frames of 32 px, 24 poses). You can also download the guides, copy the prompts and make the sheets with another tool.
 
-## Desenvolvimento
+The key is stored only in your browser and sent straight to OpenRouter; the calls are billed to your account there.
 
-O projeto é JavaScript puro (módulos ES), sem dependências em tempo de execução. O [Vite](https://vite.dev) faz o servidor local e o build. Requer Node.js 20.19 ou mais recente.
+## Development
+
+The project is plain JavaScript (ES modules) with no runtime dependencies. [Vite](https://vite.dev) runs the local server and the build. It needs Node.js 20.19 or newer.
 
 ```bash
-npm install
-npm run dev     # servidor local com recarga automática
-npm run build   # gera docs/ (versão web) e docs/nekoban-offline.html
+npm ci
+npm run dev     # local server with live reload
+npm run build   # docs/ (web version) and docs/nekoban-offline.html
 ```
 
-Também há `npm run build:web` e `npm run build:offline` para gerar só uma das versões. A pasta `docs/` é gerada pelo build e fica versionada para o GitHub Pages: rode `npm run build` antes de publicar mudanças.
+`npm run build:web` and `npm run build:offline` build only one of the two. The `docs/` folder is generated by the build and committed for GitHub Pages: run `npm run build` before publishing changes.
 
-O código em `src/` foi reconstruído a partir do build da versão publicada. O catálogo de fases (`public/catalog/`) é um arquivo de dados pronto: os scripts que o geraram não fazem parte deste repositório.
+The code in `src/` was rebuilt from the build of the published version. The level catalog (`public/catalog/`) is ready-made data: the scripts that generated it are not in this repository. Interface strings live in `src/i18n/` (one JSON file per language); the prompts sent to AI models stay in English in `src/ai/prompts.js`.
 
-### Estrutura
+### Layout
 
 ```
 src/
-├── main.js            entrada: monta o app e abre a tela inicial
-├── app.js             barra superior, pilha de telas e navegação
-├── screens/           telas: início, fases, jogo, editor, temas, recordes, configurações
-├── game/              regras do tabuleiro (mover, empurrar, desfazer) e sons
-├── render/            renderizador em canvas, efeitos e animação do Neko
-├── solver/            solver A* (num Web Worker), análise de deadlocks e dica
-├── ai/                cliente OpenRouter, prompts dos temas e jogadores de IA
-├── catalog/           carga e consulta do catálogo de fases
-├── levels/            formato XSB, pacotes e sequência de fases (Jornada)
-├── themes.js          temas prontos e personalizados
-├── storage.js         configurações, progresso e recordes no localStorage
-└── assets/            folhas de sprites dos temas e guias
+├── main.js            entry point: mounts the app and opens the home screen
+├── app.js             top bar, screen stack, navigation and keyboard shortcuts
+├── input-mode.js      tells touch from keyboard and mouse, for the on-screen controls
+├── i18n/              interface strings in English and Brazilian Portuguese
+├── screens/           screens: home, levels, game, editor, themes, records, settings
+├── game/              board rules (move, push, undo) and sounds
+├── render/            canvas renderer, effects and Neko's animation
+├── solver/            A* solver (in a Web Worker), deadlock analysis and hints
+├── ai/                OpenRouter client, AI prompts and AI players
+├── catalog/           loading and querying the level catalog
+├── levels/            XSB format, packs and the Journey sequence
+├── themes.js          built-in and custom themes
+├── storage.js         settings, progress and records in localStorage
+└── assets/            theme sprite sheets and guides
 scripts/
-└── build-offline.mjs  monta a versão de arquivo único
+└── build-offline.mjs  builds the single-file version
 ```
 
-## Créditos
+## Credits
 
-- **Fases:** [borgar.net](https://borgar.net), [sourcecode.se](https://www.sourcecode.se) e [Felix Schindler](https://felix-schindler.github.io). Cada fase continua pertencendo a quem a criou.
-- **Neko:** sprites do xneko, de Masayuki Koba, versão para X11 do clássico gato de desktop.
-- **Solver:** reimplementação em JavaScript da abordagem do Festival, solver de Yaron Shoham, tendo como referência o port [dangarfield/sokoban-solver](https://github.com/dangarfield/sokoban-solver).
+- **Levels:** [borgar.net](https://borgar.net), [sourcecode.se](https://www.sourcecode.se) and [Felix Schindler](https://felix-schindler.github.io). Each level still belongs to its author.
+- **Neko:** sprites from xneko by Masayuki Koba, the X11 version of the classic desktop cat.
+- **Solver:** a JavaScript reimplementation of the approach of Festival, Yaron Shoham's solver, using the port [dangarfield/sokoban-solver](https://github.com/dangarfield/sokoban-solver) as a reference.
 
-## Licença
+## License
 
-O código do Nekoban é distribuído sob a [licença MIT](LICENSE). As fases e os sprites do Neko não são cobertos por ela e seguem com seus respectivos autores.
+The Nekoban code is released under the [MIT license](LICENSE). The levels and the Neko sprites are not covered by it and remain with their authors.
 
-Feito por Claudio Drews.
+Made by Claudio Drews.
