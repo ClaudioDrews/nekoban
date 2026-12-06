@@ -29,13 +29,19 @@ export function showModal(options) {
       modal.append(options.body);
     }
   }
+  let closed = false;
   const close = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
     const restoreFocus = previousFocus?.isConnected && modal.contains(document.activeElement);
     overlay.remove();
     document.removeEventListener("keydown", onKey);
     if (restoreFocus) {
       previousFocus.focus();
     }
+    options.onClose?.();
   };
   const actionButtons = [];
   if (options.actions?.length) {
@@ -111,8 +117,12 @@ export function showModal(options) {
     (actionButtons[primaryIndex] ?? actionButtons[0]).focus();
   }
   const onKey = (event) => {
-    if (event.key === "Escape" && options.dismissible !== false) {
-      close();
+    if (event.key === "Escape") {
+      // Mark Escape as handled so the app does not also treat it as "go back".
+      event.preventDefault();
+      if (options.dismissible !== false) {
+        close();
+      }
     }
   };
   document.addEventListener("keydown", onKey);

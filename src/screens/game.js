@@ -178,15 +178,18 @@ export function gameScreen(ctx, params) {
   let hintsUsed = 0;
   let solverAssisted = false;
   let sessionSaved = false;
+  let pausedAt = 0; // Date.now() when paused, 0 while playing
+  let pausedPerf = 0;
   const updateClock = () => {
     if (finished) {
       return;
     }
-    const secs = Math.floor((Date.now() - startedAt) / 1000);
+    const now = pausedAt || Date.now();
+    const secs = Math.floor((now - startedAt) / 1000);
     timePill.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   };
   const clockInterval = window.setInterval(updateClock, 500);
-  const startedPerf = performance.now();
+  let startedPerf = performance.now();
   let undos = 0;
   const updateHud = () => {
     movesPill.textContent = t("count.shortMoves", { count: board.moves });
@@ -310,6 +313,58 @@ export function gameScreen(ctx, params) {
       }
     }, 900);
   };
+  // Pause: stops the clock and the AI opponent while a pause or help dialog is open.
+  const pauseClock = () => {
+    if (pausedAt || finished || destroyed) {
+      return false;
+    }
+    pausedAt = Date.now();
+    pausedPerf = performance.now();
+    stopAi();
+    return true;
+  };
+  const resumeClock = () => {
+    if (!pausedAt || destroyed) {
+      return;
+    }
+    startedAt += Date.now() - pausedAt;
+    startedPerf += performance.now() - pausedPerf;
+    pausedAt = 0;
+    if (!finished) {
+      startAi();
+    }
+  };
+  const showPause = () => {
+    if (finished || document.querySelector(".overlay") || !pauseClock()) {
+      return false;
+    }
+    showModal({
+      title: t("game.paused"),
+      actions: [
+        {
+          label: t("game.resume"),
+          primary: true,
+        },
+        {
+          label: t("game.restart"),
+          onClick: () => {
+            resumeClock();
+            restart();
+          },
+        },
+        {
+          label: t("game.levelPicker"),
+          onClick: () => {
+            resumeClock(); // so the time recorded for this attempt leaves out the pause
+            ctx.app.back();
+          },
+        },
+      ],
+      keyboardActions: true,
+      onClose: resumeClock,
+    });
+    return true;
+  };
   const restart = () => {
     if (session && board.moves > 0) {
       session.completed = false;
@@ -377,17 +432,21 @@ export function gameScreen(ctx, params) {
           ctx.settings.aiSkill,
         )
       : new SolverPlayer(ctx.settings.aiSkill);
+  // Each start of the AI gets a new generation; a move that was still being
+  // computed when the AI was stopped (pause, restart) is then dropped.
+  let aiGeneration = 0;
   const startAi = () => {
     if (params.mode !== "ai" || !aiBoard) {
       return;
     }
     aiPlayer = createAiPlayer();
+    const generation = ++aiGeneration;
     const tick = async () => {
-      if (!destroyed && !finished && !!aiBoard && !aiThinking) {
+      if (!destroyed && !finished && !!aiBoard && !aiThinking && generation === aiGeneration) {
         aiThinking = true;
         try {
           const aiMove = await aiPlayer.nextMove(aiBoard);
-          if (aiMove && !finished) {
+          if (aiMove && !finished && generation === aiGeneration) {
             const prevPlayer = aiBoard.player;
             const prevBoxes = aiBoard.boxes.slice();
             const move = aiBoard.step(aiMove.dir);
@@ -425,14 +484,18 @@ export function gameScreen(ctx, params) {
         } finally {
           aiThinking = false;
         }
-        if (!finished) {
+        if (!finished && generation === aiGeneration) {
           aiTimer = window.setTimeout(tick, 420);
         }
+      } else if (aiThinking && !destroyed && !finished && generation === aiGeneration) {
+        // A move from before a pause or restart is still being computed: wait for it.
+        aiTimer = window.setTimeout(tick, 420);
       }
     };
     aiTimer = window.setTimeout(tick, 700);
   };
   const stopAi = () => {
+    aiGeneration++;
     if (aiTimer) {
       window.clearTimeout(aiTimer);
     }
@@ -652,6 +715,16 @@ export function gameScreen(ctx, params) {
       updateHud();
     }
   });
+  // Show each button's key in its tooltip, and tell assistive technology.
+  for (const [btn, keys] of [
+    [undoBtn, "Z"],
+    [redoBtn, "Y"],
+    [restartBtn, "R"],
+    [hintBtn, "H"],
+  ]) {
+    btn.title = `${btn.getAttribute("aria-label")} (${keys})`;
+    btn.setAttribute("aria-keyshortcuts", keys);
+  }
   on(restartBtn, "click", () => restart());
   on(hintBtn, "click", () => applyHint());
   on(solveBtn, "click", () => void showSolution());
@@ -1175,6 +1248,12 @@ export function gameScreen(ctx, params) {
       redoBtn.click();
     } else if (key === "r" || key === "R") {
       restartBtn.click();
+    } else if (key === "h" || key === "H") {
+      event.preventDefault();
+      hintBtn.click();
+    } else if (key === "p" || key === "P") {
+      event.preventDefault();
+      showPause();
     }
   };
   window.addEventListener("keydown", onKeyDown);
@@ -1237,6 +1316,18 @@ export function gameScreen(ctx, params) {
   });
   return {
     el: root,
+    usesArrowKeys: true,
+    shortcuts: [
+      [`${t("shortcuts.arrowKeys")} / WASD`, t("shortcuts.moveNeko")],
+      ["Z / U / Backspace", t("game.undo")],
+      ["Y", t("game.redo")],
+      ["R", t("game.restart")],
+      ["H", t("game.hint")],
+      ["Esc / P", t("game.pause")],
+    ],
+    onEscape: () => showPause(),
+    onPause: pauseClock,
+    onResume: resumeClock,
     destroy() {
       window.removeEventListener("keydown", onKeyDown);
       destroyed = true;
