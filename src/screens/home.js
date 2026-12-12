@@ -97,7 +97,7 @@ export function homeScreen(ctx) {
     return btn;
   };
   menu.append(
-    menuItem("target", t("common.journey"), t("home.journeyDescription"), () => {
+    menuItem("flag", t("common.journey"), t("home.journeyDescription"), () => {
       requestJourney();
       ctx.app.navigate((screenCtx) => levelsScreen(screenCtx, "solo"), {
         title: t("common.journey"),
@@ -118,7 +118,7 @@ export function homeScreen(ctx) {
         title: t("common.myLevels"),
       });
     }),
-    menuItem("bulb", t("common.records"), t("home.recordsDescription"), () => {
+    menuItem("trophy", t("common.records"), t("home.recordsDescription"), () => {
       ctx.app.navigate((screenCtx) => recordsScreen(screenCtx), {
         title: t("common.records"),
       });
@@ -137,7 +137,7 @@ export function homeScreen(ctx) {
   const mine = customPack();
   menu.append(
     menuItem(
-      "target",
+      "folder",
       t("common.myLevels"),
       mine.count
         ? t("home.customLevelCount", { count: mine.count })

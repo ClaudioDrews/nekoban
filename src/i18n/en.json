@@ -122,6 +122,7 @@
   "game.aiError": "AI error",
   "game.aiExploring": "exploring",
   "game.aiFallback": "The model kept giving answers it could not play, so the local solver takes over.",
+  "game.aiFallbackError": "The model could not be reached ({message}), so the local solver takes over.",
   "game.aiMessage": "AI: {message}",
   "game.aiModel": "model",
   "game.aiPush": "push {number}",

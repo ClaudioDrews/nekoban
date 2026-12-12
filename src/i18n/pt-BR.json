@@ -129,6 +129,7 @@
   "game.aiError": "Erro na IA",
   "game.aiExploring": "explorando",
   "game.aiFallback": "O modelo deu respostas que não dava para jogar, então o solver local assume.",
+  "game.aiFallbackError": "Não foi possível usar o modelo ({message}), então o solver local assume.",
   "game.aiMessage": "IA: {message}",
   "game.aiModel": "modelo",
   "game.aiPush": "empurrão {number}",

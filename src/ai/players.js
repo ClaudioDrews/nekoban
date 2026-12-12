@@ -168,8 +168,16 @@ function legalMoves(board) {
   return dirs;
 }
 
-/** Invalid answers in a row after which the model is replaced by the solver. */
+/**
+ * Unusable turns in a row (an answer with no legal move, or a failed request)
+ * after which the model is replaced by the solver.
+ */
 const MAX_INVALID_REPLIES = 3;
+/** Wait before asking again after a failed request; longer when rate-limited. */
+const RETRY_DELAY_MS = 1500;
+const RATE_LIMIT_DELAY_MS = 4000;
+/** Errors that another try will not fix: bad key, no credit, no access. */
+const FATAL_STATUSES = new Set([401, 402, 403]);
 
 export class LlmPlayer {
   /** Earlier turns as { prompt, reply } pairs, oldest first. */
@@ -182,7 +190,17 @@ export class LlmPlayer {
    * not keep spending paid calls without moving.
    */
   gaveUp = false;
+  /** The request error that made the model give up, if that was the cause. */
+  gaveUpError = null;
   fallback = null;
+  /**
+   * Reasoning is turned off for the duel: the answer is one letter, and a
+   * model that reasons first is slow and can spend its whole token budget
+   * before answering. Some models cannot turn it off; for those it stays on.
+   */
+  reasoningOff = true;
+  /** Earliest moment the model may be asked again after a failed request. */
+  retryAt = 0;
 
   constructor(config, skill = 3) {
     this.config = config;
@@ -192,13 +210,52 @@ export class LlmPlayer {
   reset() {
     this.history = [];
     this.invalidStreak = 0;
+    this.retryAt = 0;
     this.fallback?.reset();
+  }
+
+  /** Asks the model, without reasoning when the model allows it. */
+  async ask(messages) {
+    const options = {
+      temperature: this.skill >= 3 ? 0.2 : 0.8,
+      // Room for models that must reason before answering; the reply itself is one letter.
+      maxTokens: 512,
+    };
+    if (this.reasoningOff) {
+      try {
+        return await chatText(messages, this.config, {
+          ...options,
+          reasoning: {
+            enabled: false,
+          },
+        });
+      } catch (err) {
+        if (err?.status !== 400 || !/reasoning/i.test(err.message ?? "")) {
+          throw err;
+        }
+        // "Reasoning is mandatory for this endpoint": ask again with it on.
+        this.reasoningOff = false;
+      }
+    }
+    return chatText(messages, this.config, options);
+  }
+
+  /** Counts a turn that gave no move, and gives up after too many in a row. */
+  countFailure(error = null) {
+    this.invalidStreak++;
+    if (this.invalidStreak >= MAX_INVALID_REPLIES || FATAL_STATUSES.has(error?.status)) {
+      this.gaveUp = true;
+      this.gaveUpError = error;
+    }
   }
 
   async nextMove(board) {
     if (this.gaveUp) {
       this.fallback ||= new SolverPlayer(this.skill);
       return this.fallback.nextMove(board);
+    }
+    if (Date.now() < this.retryAt) {
+      return null;
     }
     const ascii = boardToAscii(board);
     const total = board.boxes.length;
@@ -226,19 +283,22 @@ export class LlmPlayer {
       role: "user",
       content: prompt,
     });
-    const reply = await chatText(messages, this.config, {
-      temperature: this.skill >= 3 ? 0.2 : 0.8,
-      // Room for models that reason before answering; the reply itself is one letter.
-      maxTokens: 512,
-    });
+    let reply;
+    try {
+      reply = await this.ask(messages);
+    } catch (err) {
+      // A failed request (rate limit, timeout, provider error) is an unusable
+      // turn like a bad answer: the solver takes over if it keeps happening,
+      // instead of the opponent stopping for the rest of the game.
+      this.retryAt = Date.now() + (err?.status === 429 ? RATE_LIMIT_DELAY_MS : RETRY_DELAY_MS);
+      this.countFailure(err instanceof Error ? err : null);
+      return null;
+    }
     const dir = parseDirection(reply);
     if (dir === null || !board.step(dir)) {
       // An unusable answer is left out of the history, so the next turn does
       // not show the model its own mistake as an example to follow.
-      this.invalidStreak++;
-      if (this.invalidStreak >= MAX_INVALID_REPLIES) {
-        this.gaveUp = true;
-      }
+      this.countFailure();
       return null;
     } else {
       board.undo();

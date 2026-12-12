@@ -196,7 +196,7 @@ export class Renderer {
     if (!board) {
       return 16;
     }
-    const vp = this.viewport;
+    const vp = this.fitArea();
     const pad = 8;
     const size = Math.min((vp.width - pad * 2) / board.width, (vp.height - pad * 2) / board.height);
     return Math.max(4, size * this.zoom);
@@ -234,10 +234,27 @@ export class Renderer {
         y: vp.y,
       };
     }
+    const area = this.fitArea();
     const size = this.tileSize();
     return {
-      x: vp.x + (vp.width - board.width * size) / 2 + this.offsetX,
-      y: vp.y + (vp.height - board.height * size) / 2 + this.offsetY,
+      x: area.x + (area.width - board.width * size) / 2 + this.offsetX,
+      y: area.y + (area.height - board.height * size) / 2 + this.offsetY,
+    };
+  }
+
+  /**
+   * The part of the viewport the board is fitted and centred in: the viewport
+   * less `insetTop`, a band kept clear for overlays such as the HUD pills.
+   * Drawing still covers the whole viewport.
+   */
+  fitArea() {
+    const vp = this.viewport;
+    const inset = Math.max(0, Math.min(vp.insetTop || 0, vp.height / 3));
+    return {
+      x: vp.x,
+      y: vp.y + inset,
+      width: vp.width,
+      height: vp.height - inset,
     };
   }
 
@@ -267,11 +284,11 @@ export class Renderer {
     if (!board) {
       return;
     }
-    const vp = this.viewport;
+    const area = this.fitArea();
     const ox = x - cx * newSize;
     const oy = y - cy * newSize;
-    this.offsetX = ox - (vp.x + (vp.width - board.width * newSize) / 2);
-    this.offsetY = oy - (vp.y + (vp.height - board.height * newSize) / 2);
+    this.offsetX = ox - (area.x + (area.width - board.width * newSize) / 2);
+    this.offsetY = oy - (area.y + (area.height - board.height * newSize) / 2);
     this.draw();
   }
 

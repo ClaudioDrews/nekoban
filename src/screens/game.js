@@ -573,7 +573,13 @@ export function gameScreen(ctx, params) {
           const aiMove = await aiPlayer.nextMove(aiBoard);
           if (aiPlayer.gaveUp && !llmGaveUp) {
             llmGaveUp = true;
-            toast(t("game.aiFallback"), 4200);
+            const error = aiPlayer.gaveUpError;
+            toast(
+              error
+                ? t("game.aiFallbackError", { message: error.message || t("game.aiError") })
+                : t("game.aiFallback"),
+              4200,
+            );
           }
           if (aiMove && !finished && generation === aiGeneration) {
             const prevPlayer = aiBoard.player;
@@ -1575,20 +1581,27 @@ export function gameScreen(ctx, params) {
     }
     return null;
   };
+  const HUD_GAP = 8;
   const layout = () => {
     const rect = stage.getBoundingClientRect();
     const single = params.mode !== "ai";
     const half = single ? rect.height : Math.round(rect.height / 2);
     const aiBelow = ctx.settings.aiSide !== "top";
     const playerH = single ? rect.height : aiBelow ? half : rect.height - half;
-    canvas.style.top = single || aiBelow ? "0px" : `${half}px`;
+    const playerTop = single || aiBelow ? 0 : half;
+    canvas.style.top = `${playerTop}px`;
     canvas.style.width = `${rect.width}px`;
     canvas.style.height = `${playerH}px`;
+    // The HUD pills float over the top of each board; the board is fitted
+    // below them so they never cover its first row.
+    const hudInStage = hud.parentElement === stage;
+    hud.style.top = hudInStage ? `${playerTop + HUD_GAP}px` : "";
     renderer.setViewport({
       x: 0,
       y: 0,
       width: rect.width,
       height: playerH,
+      insetTop: hudInStage ? hud.offsetHeight + HUD_GAP : 0,
     });
     if (aiRenderer && aiCanvas) {
       const aiH = rect.height - playerH;
@@ -1601,6 +1614,7 @@ export function gameScreen(ctx, params) {
         y: 0,
         width: rect.width,
         height: aiH,
+        insetTop: single || !aiHud ? 0 : aiHud.offsetHeight + HUD_GAP,
       });
       const divider = stage.querySelector(".split-divider");
       if (divider) {
@@ -1608,7 +1622,7 @@ export function gameScreen(ctx, params) {
         divider.style.display = single ? "none" : "";
       }
       if (aiHud) {
-        aiHud.style.top = `${aiTop + 8}px`;
+        aiHud.style.top = `${aiTop + HUD_GAP}px`;
         aiHud.style.display = single ? "none" : "";
       }
     }

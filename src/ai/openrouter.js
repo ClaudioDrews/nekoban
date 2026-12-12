@@ -97,6 +97,8 @@ export async function chatText(messages, config, options = {}) {
       messages,
       temperature: options.temperature ?? 0.7,
       max_tokens: options.maxTokens ?? 600,
+      // OpenRouter's reasoning settings, e.g. { enabled: false }.
+      ...(options.reasoning ? { reasoning: options.reasoning } : {}),
     },
     config,
   );
