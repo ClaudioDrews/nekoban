@@ -6,6 +6,7 @@ import "./input-mode.js"; // start tracking touch vs. keyboard and mouse from th
 import "./styles.css";
 import { App } from "./app.js";
 import { homeScreen } from "./screens/home.js";
+import { showSplash } from "./screens/splash.js";
 import { onStorageDegraded } from "./storage.js";
 import { toast } from "./ui.js";
 
@@ -55,3 +56,9 @@ document.addEventListener(
 app.replace((ctx) => homeScreen(ctx), {
   title: "Nekoban",
 });
+
+if (app.settings.showSplash) {
+  showSplash({
+    settings: app.settings,
+  });
+}

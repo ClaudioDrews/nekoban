@@ -142,6 +142,7 @@ const DEFAULT_SETTINGS = {
   soundEnabled: true,
   hapticsEnabled: true,
   showGrid: false,
+  showSplash: true, // the opening (title) screen when the game starts
   animationSpeed: 1,
   touchControls: "auto", // on-screen controls: "auto" (touch only), "always" or "never"
   openRouterKey: "",

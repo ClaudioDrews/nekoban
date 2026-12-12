@@ -15,7 +15,7 @@ import { allThemes, drawThemePreview, getTheme, loadThemeImage, preloadTheme } f
 
 export function homeScreen(ctx) {
   const root = el("div", {
-    class: "scroll",
+    class: "scroll home",
   });
   ctx.setTitle("Nekoban");
   const hero = el(
@@ -153,8 +153,7 @@ export function homeScreen(ctx) {
   const about = el(
     "div",
     {
-      class: "card",
-      style: "margin-top:14px",
+      class: "card about",
     },
     el("h2", {
       text: t("common.about"),

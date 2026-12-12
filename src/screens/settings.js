@@ -231,6 +231,7 @@ export function settingsScreen(ctx) {
     toggleRow(t("settings.sound"), "soundEnabled", t("settings.soundDescription")),
     toggleRow(t("settings.vibration"), "hapticsEnabled", t("settings.vibrationDescription")),
     toggleRow(t("settings.grid"), "showGrid", t("settings.gridDescription")),
+    toggleRow(t("settings.splash"), "showSplash", t("settings.splashDescription")),
   );
   const speedRow = el("div", {
     class: "row between",
