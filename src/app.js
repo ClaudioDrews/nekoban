@@ -6,6 +6,7 @@ import { clear, el, on } from "./dom.js";
 import { icon } from "./icons.js";
 import { loadSettings, saveSettings } from "./storage.js";
 import { showModal, toast as showToast } from "./ui.js";
+import { inGameVibes, leaveToGameVibes } from "./vibes.js";
 
 export class App {
   root;
@@ -86,10 +87,21 @@ export class App {
       if (this.canGoBack) {
         event.preventDefault();
         this.back();
+      } else if (leaveToGameVibes()) {
+        // The home screen is the root: Escape goes back to the Game Vibes list.
+        event.preventDefault();
       }
       return;
     }
     if (typing) {
+      return;
+    }
+    if (inGameVibes && (event.key === "m" || event.key === "M")) {
+      // Game Vibes games mute with M.
+      event.preventDefault();
+      this.settings.soundEnabled = !this.settings.soundEnabled;
+      saveSettings(this.settings);
+      this.toast(this.settings.soundEnabled ? t("vibes.soundOn") : t("vibes.soundOff"));
       return;
     }
     if (event.key === "?") {
@@ -180,6 +192,7 @@ export class App {
       [t("shortcuts.arrowKeys"), t("shortcuts.moveFocus")],
       ["Enter / Space", t("shortcuts.activate")],
       ["Esc", t("shortcuts.back")],
+      ...(inGameVibes ? [["M", t("vibes.mute")]] : []),
       ["?", t("shortcuts.help")],
     ];
     const own = this.current?.shortcuts ?? [];

@@ -11,6 +11,8 @@
     "build": "vite build && node scripts/build-offline.mjs",
     "build:web": "vite build",
     "build:offline": "node scripts/build-offline.mjs",
+    "build:vibes": "node scripts/build-vibes.mjs",
+    "install:vibes": "node scripts/build-vibes.mjs --install",
     "preview": "vite preview"
   },
   "devDependencies": {

@@ -11,6 +11,7 @@ import { t } from "../i18n/index.js";
 import { el } from "../dom.js";
 import { playSound } from "../game/sound.js";
 import { Tile, getTheme, loadCharacterSheet, loadThemeImage } from "../themes.js";
+import { canLeave, inGameVibes, leaveToGameVibes, mix, palette } from "../vibes.js";
 
 const SHEET_COLS = 4;
 const SHEET_ROWS = 8;
@@ -47,6 +48,47 @@ const PILE = [
   [-0.5, 2],
 ];
 
+/** The scene's own colours: a dusk sky, a golden logo and a red ribbon. */
+const DUSK = {
+  sky: ["#120f33", "#3b2370", "#c4527a"],
+  star: "#ffffff",
+  sun: ["#ffe27a", "#ff5f6d"],
+  haze: ["rgba(70, 38, 112, 0.78)", "rgba(96, 44, 110, 0.5)"],
+  logo: ["#fff2a8", "#ffd24a", "#ffb02e", "#ff7a2e"],
+  logoShadow: "#0b0820",
+  logoOutline: "#1a1033",
+  logoShine: "#fff8d8",
+  ribbon: "#e0445a",
+  ribbonText: "#ffffff",
+  spark: ["#fff2a8", "#7fd3ff"],
+};
+
+/** The same scene in the desktop's palette, for Game Vibes. */
+function paletteColours() {
+  const p = palette;
+  const light = p.mode === "light";
+  const horizon = mix(p.background, p.magenta, light ? 0.35 : 0.55);
+  const middle = mix(p.background, p.blue, light ? 0.18 : 0.3);
+  const ink = light ? p.foreground : mix(p.background, "#000000", 0.4);
+  const hazeOf = (color, amount) => {
+    const n = parseInt(color.slice(1), 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${amount})`;
+  };
+  return {
+    sky: [p.background, middle, horizon],
+    star: light ? mix(p.background, p.foreground, 0.35) : p.foreground,
+    sun: [p.yellow, p.red],
+    haze: [hazeOf(middle, 0.8), hazeOf(horizon, 0.55)],
+    logo: [mix(p.yellow, "#ffffff", 0.55), p.yellow, mix(p.yellow, p.orange, 0.5), p.orange],
+    logoShadow: mix(ink, "#000000", 0.3),
+    logoOutline: ink,
+    logoShine: mix(p.yellow, "#ffffff", 0.75),
+    ribbon: p.red,
+    ribbonText: light ? p.background : "#ffffff",
+    spark: [p.yellow, p.cyan],
+  };
+}
+
 const easeOutBack = (x) => {
   const c1 = 1.70158;
   const c3 = c1 + 1;
@@ -68,6 +110,7 @@ function seeded(seed) {
  * dismissed and removed.
  */
 export function showSplash({ settings, onDone }) {
+  const C = inGameVibes ? paletteColours() : DUSK;
   const reduceMotion = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const touch = globalThis.matchMedia?.("(pointer: coarse)").matches;
   const canvas = el("canvas", {
@@ -89,6 +132,13 @@ export function showSplash({ settings, onDone }) {
     },
     canvas,
     prompt,
+    // Opened from Game Vibes, the title screen's Escape goes back to its list.
+    canLeave()
+      ? el("div", {
+          class: "splash-leave",
+          text: t("vibes.splashLeave"),
+        })
+      : null,
   );
   document.body.append(root);
   const previousFocus = document.activeElement;
@@ -100,7 +150,8 @@ export function showSplash({ settings, onDone }) {
   loadThemeImage(theme)
     .then((image) => (tiles = image))
     .catch(() => {});
-  loadCharacterSheet(theme)
+  Promise.resolve(theme.ready)
+    .then(() => loadCharacterSheet(theme))
     .then((sheet) => (neko = sheet))
     .catch(() => {});
 
@@ -208,20 +259,20 @@ export function showSplash({ settings, onDone }) {
     const text = "NEKOBAN";
     ctx.lineJoin = "round";
     // Drop shadow, dark outline, then the gradient face with a light top edge.
-    ctx.fillStyle = "#0b0820";
+    ctx.fillStyle = C.logoShadow;
     ctx.fillText(text, fontSize * 0.07, fontSize * 0.09);
     ctx.lineWidth = fontSize * 0.16;
-    ctx.strokeStyle = "#1a1033";
+    ctx.strokeStyle = C.logoOutline;
     ctx.strokeText(text, 0, 0);
     const face = ctx.createLinearGradient(0, -fontSize * 0.5, 0, fontSize * 0.5);
-    face.addColorStop(0, "#fff2a8");
-    face.addColorStop(0.45, "#ffd24a");
-    face.addColorStop(0.55, "#ffb02e");
-    face.addColorStop(1, "#ff7a2e");
+    face.addColorStop(0, C.logo[0]);
+    face.addColorStop(0.45, C.logo[1]);
+    face.addColorStop(0.55, C.logo[2]);
+    face.addColorStop(1, C.logo[3]);
     ctx.fillStyle = face;
     ctx.fillText(text, 0, 0);
     ctx.lineWidth = Math.max(1, fontSize * 0.025);
-    ctx.strokeStyle = "#fff8d8";
+    ctx.strokeStyle = C.logoShine;
     ctx.globalAlpha *= 0.55;
     ctx.strokeText(text, 0, -fontSize * 0.02);
     ctx.restore();
@@ -235,7 +286,7 @@ export function showSplash({ settings, onDone }) {
       const tagWidth = ctx.measureText(tagline).width + tagSize * 2;
       const ry = cy + fontSize * 0.62;
       const rw = tagWidth * ribbon;
-      ctx.fillStyle = "#e0445a";
+      ctx.fillStyle = C.ribbon;
       ctx.beginPath();
       ctx.moveTo(cx - rw / 2 - tagSize * 0.6, ry);
       ctx.lineTo(cx + rw / 2 + tagSize * 0.6, ry);
@@ -244,7 +295,7 @@ export function showSplash({ settings, onDone }) {
       ctx.closePath();
       ctx.fill();
       ctx.globalAlpha = ribbon;
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = C.ribbonText;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(tagline, cx, ry + tagSize * 0.85);
@@ -265,7 +316,7 @@ export function showSplash({ settings, onDone }) {
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed * 0.6,
-        hue: random() < 0.5 ? "#fff2a8" : "#7fd3ff",
+        hue: random() < 0.5 ? C.spark[0] : C.spark[1],
       };
     });
   };
@@ -282,37 +333,37 @@ export function showSplash({ settings, onDone }) {
 
     // Sky: dusk gradient, twinkling stars and a striped sun on the horizon.
     const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-    sky.addColorStop(0, "#120f33");
-    sky.addColorStop(0.55, "#3b2370");
-    sky.addColorStop(1, "#c4527a");
+    sky.addColorStop(0, C.sky[0]);
+    sky.addColorStop(0.55, C.sky[1]);
+    sky.addColorStop(1, C.sky[2]);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
     for (const star of stars) {
       ctx.globalAlpha = 0.35 + 0.35 * Math.sin(star.phase + stamp / 700);
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = C.star;
       ctx.fillRect(star.x * width, star.y * groundY, star.r, star.r);
     }
     ctx.globalAlpha = 1;
     const sunR = Math.min(width, height) * 0.22;
     const sunY = groundY - tile * 1.2;
     const sun = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
-    sun.addColorStop(0, "#ffe27a");
-    sun.addColorStop(1, "#ff5f6d");
+    sun.addColorStop(0, C.sun[0]);
+    sun.addColorStop(1, C.sun[1]);
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, sunY, sunR, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = sun;
     ctx.fillRect(cx - sunR, sunY - sunR, sunR * 2, sunR * 2);
-    ctx.fillStyle = "#3b2370";
+    ctx.fillStyle = C.sky[1];
     for (let i = 0; i < 6; i++) {
       const band = sunY + sunR * (0.1 + i * 0.16);
       ctx.fillRect(cx - sunR, band, sunR * 2, 2 + i * 1.5);
     }
     ctx.restore();
 
-    skyline(11, 0.45, 0.35, "rgba(70, 38, 112, 0.78)", now, groundY);
-    skyline(29, 0.7, 0.8, "rgba(96, 44, 110, 0.5)", now, groundY);
+    skyline(11, 0.45, 0.35, C.haze[0], now, groundY);
+    skyline(29, 0.7, 0.8, C.haze[1], now, groundY);
 
     // Ground: a row of wall tiles across the bottom.
     for (let x = 0; x < width; x += tile) {
@@ -434,6 +485,9 @@ export function showSplash({ settings, onDone }) {
     }
     event.preventDefault();
     event.stopPropagation();
+    if (event.key === "Escape" && leaveToGameVibes()) {
+      return;
+    }
     if (!event.repeat) {
       close();
     }

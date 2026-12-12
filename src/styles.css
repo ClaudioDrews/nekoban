@@ -1260,3 +1260,78 @@ button {
     opacity: 1;
   }
 }
+/* Game Vibes: the surfaces that are not drawn from the colour variables follow
+   the desktop palette too (html.vibes is set only when Game Vibes opened the
+   game). */
+html.vibes .topbar {
+  background: var(--bg);
+}
+html.vibes .game-stage,
+html.vibes .editor-grid {
+  background: var(--bg-soft);
+}
+html.vibes .hud-pill {
+  background: var(--hud-bg);
+}
+html.vibes .dpad,
+html.vibes .dpad .hub {
+  background: var(--card);
+}
+html.vibes .toast {
+  background: var(--card-2);
+}
+html.vibes .switch:after {
+  background: var(--muted);
+}
+html.vibes .switch[aria-checked="true"]:after {
+  background: var(--accent);
+}
+html.vibes .ed-cell {
+  background: var(--card);
+  color: var(--text);
+}
+html.vibes .badge {
+  color: var(--text);
+}
+html.vibes .splash {
+  background: var(--bg);
+}
+html.vibes .splash-prompt {
+  color: var(--text);
+  text-shadow: 0 2px 0 var(--bg);
+}
+.splash-leave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(10px, calc(var(--safe-bottom) + 6px));
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.vibes-leave {
+  margin: 4px 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.vibes-leave kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--card-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+}
+html.vibes .hero .logo {
+  background: linear-gradient(135deg, var(--logo-a), var(--logo-b));
+  -webkit-background-clip: text;
+  background-clip: text;
+}

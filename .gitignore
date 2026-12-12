@@ -12,3 +12,6 @@ desktop.ini
 # Diversos
 *.log
 .env
+
+# Game Vibes build output (npm run build:vibes)
+/vibes/

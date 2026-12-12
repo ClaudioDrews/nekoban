@@ -17,12 +17,13 @@ import { showLevelInfo } from "./level-info.js";
 import { analysisTooLarge, computeDeadSquares, hasFrozenBox } from "../solver/analysis.js";
 import { getSolver } from "../solver/client.js";
 import { findHintPush } from "../solver/hint.js";
-import { recordSession } from "../storage.js";
+import { clearVibesGame, getVibesGame, recordSession, saveVibesGame } from "../storage.js";
 import { getTheme, loadCharacterSheet, loadThemeImage } from "../themes.js";
 import { showModal, toast } from "../ui.js";
 import { onInputTypeChange, touchControlsVisible } from "../input-mode.js";
 import { markSolved } from "./levels.js";
 import { themesScreen } from "./themes.js";
+import { canLeave, inGameVibes, leaveToGameVibes } from "../vibes.js";
 
 const DIR_BY_KEY = {
   up: UP,
@@ -96,6 +97,34 @@ function armPendingThemeAttempt(key, session) {
 
 function gameKey(params) {
   return `${params.packId}|${params.levelIndex}|${params.puzzleId ?? ""}|${hashString(params.xsb)}`;
+}
+
+/**
+ * Opens the game saved in Game Vibes, where the player left it, if there is
+ * one. Returns whether it did.
+ */
+export function resumeVibesGame(app) {
+  const saved = getVibesGame();
+  if (!saved?.params?.xsb || !saved.state) {
+    return false;
+  }
+  // Handed to the screen like a game coming back from the theme picker; the
+  // clock goes on from the time already played.
+  const now = Date.now();
+  const perf = performance.now();
+  const elapsed = Math.max(0, saved.elapsedMs || 0);
+  resumedGames.clear();
+  resumedGames.set(gameKey(saved.params), {
+    ...saved.state,
+    leftAt: now,
+    leftPerf: perf,
+    startedAt: now - elapsed,
+    startedPerf: perf - elapsed,
+  });
+  app.navigate((screenCtx) => gameScreen(screenCtx, saved.params), {
+    title: t("common.playing"),
+  });
+  return true;
 }
 
 export function gameScreen(ctx, params) {
@@ -282,10 +311,44 @@ export function gameScreen(ctx, params) {
   let startedPerf = performance.now();
   let undos = 0;
   let refreshHover = () => {}; // set up with the mouse handlers below
+  // In Game Vibes a solo game is saved on every move, so closing Game Vibes or
+  // reloading never loses the player's place; it is dropped once the level is
+  // won or left.
+  const keepsVibesGame = inGameVibes && !params.playtest && params.mode !== "ai";
+  const saveVibesProgress = () => {
+    if (!keepsVibesGame || finished || destroyed) {
+      return;
+    }
+    saveVibesGame({
+      key: gameKey(params),
+      params,
+      elapsedMs: Math.round(performance.now() - startedPerf),
+      state: {
+        boxes: board.boxes.slice(),
+        player: board.player,
+        moves: board.moves,
+        pushes: board.pushes,
+        history: board.history.slice(),
+        redoStack: board.redoStack.slice(),
+        session,
+        sessionSaved,
+        undos,
+        hintsUsed,
+        solverAssisted,
+      },
+    });
+  };
+  const dropVibesProgress = () => {
+    // Only this game's save: "Next level" builds the next screen first.
+    if (keepsVibesGame && getVibesGame()?.key === gameKey(params)) {
+      clearVibesGame();
+    }
+  };
   const updateHud = () => {
     movesPill.textContent = t("count.shortMoves", { count: board.moves });
     pushesPill.textContent = t("count.pushes", { count: board.pushes });
     refreshHover();
+    saveVibesProgress();
   };
   const tryMove = (dir) => {
     if (finished || solving) {
@@ -350,6 +413,7 @@ export function gameScreen(ctx, params) {
       return;
     }
     finished = true;
+    dropVibesProgress();
     updateClock();
     feedback("win");
     window.clearTimeout(replayTimer);
@@ -457,8 +521,26 @@ export function gameScreen(ctx, params) {
     if (finished || document.querySelector(".overlay") || !pauseClock()) {
       return false;
     }
+    // In Game Vibes, Q on the pause screen goes back to its list.
+    const leaving = canLeave();
+    const onLeaveKey = (event) => {
+      if ((event.key === "q" || event.key === "Q") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        leaveToGameVibes();
+      }
+    };
+    if (leaving) {
+      document.addEventListener("keydown", onLeaveKey, true);
+    }
     showModal({
       title: t("game.paused"),
+      body: leaving
+        ? el("p", {
+            class: "vibes-leave",
+            html: t("vibes.leaveHint"),
+          })
+        : undefined,
       actions: [
         {
           label: t("game.resume"),
@@ -480,7 +562,10 @@ export function gameScreen(ctx, params) {
         },
       ],
       keyboardActions: true,
-      onClose: resumeClock,
+      onClose: () => {
+        document.removeEventListener("keydown", onLeaveKey, true);
+        resumeClock();
+      },
     });
     return true;
   };
@@ -1813,6 +1898,10 @@ export function gameScreen(ctx, params) {
       window.removeEventListener("resize", measurePad);
       window.removeEventListener("orientationchange", onOrientationChange);
       stopWatchingInput();
+      if (!(preserveOnDestroy && !finished)) {
+        // Left for good (not for the theme picker): nothing to resume.
+        dropVibesProgress();
+      }
       destroyed = true;
       if (preserveOnDestroy && !finished) {
         // Left for the theme picker: hand the position over to the screen that

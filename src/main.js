@@ -9,6 +9,10 @@ import { homeScreen } from "./screens/home.js";
 import { showSplash } from "./screens/splash.js";
 import { onStorageDegraded } from "./storage.js";
 import { toast } from "./ui.js";
+import { applyPalette, inGameVibes } from "./vibes.js";
+
+// Opened from Omarchy's Game Vibes: follow the desktop's colours.
+applyPalette();
 
 document.documentElement.lang = locale;
 document.querySelector('meta[name="description"]')?.setAttribute("content", t("meta.description"));
@@ -56,6 +60,12 @@ document.addEventListener(
 app.replace((ctx) => homeScreen(ctx), {
   title: "Nekoban",
 });
+
+// In Game Vibes, the level in progress opens where the player left it, under
+// the opening screen.
+if (inGameVibes) {
+  import("./screens/game.js").then((mod) => mod.resumeVibesGame(app));
+}
 
 if (app.settings.showSplash) {
   showSplash({

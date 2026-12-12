@@ -5,9 +5,12 @@
  */
 import { t } from "../i18n/index.js";
 import { createCharacterState, drawCharacter } from "./character.js";
+import { inGameVibes, palette } from "../vibes.js";
 import { Tile } from "../themes.js";
 
-const BACKGROUND = "#12131a";
+// In Game Vibes the board sits on the desktop's background colour.
+const BACKGROUND = inGameVibes ? palette.background : "#12131a";
+const VIGNETTE = inGameVibes && palette.mode === "light" ? "rgba(0,0,0,.08)" : "rgba(0,0,0,.28)";
 const TAU = 6.283185307;
 const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2.5);
 
@@ -794,7 +797,7 @@ export class Renderer {
       Math.max(vp.width, vp.height) * 0.8,
     );
     vignette.addColorStop(0, "rgba(0,0,0,0)");
-    vignette.addColorStop(1, "rgba(0,0,0,.28)");
+    vignette.addColorStop(1, VIGNETTE);
     ctx.fillStyle = vignette;
     ctx.fillRect(vp.x, vp.y, vp.width, vp.height);
     if (this.flashAt) {

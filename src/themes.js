@@ -18,6 +18,7 @@ import neonTiles from "./assets/themes/neon-tiles.png";
 import neonNeko from "./assets/themes/neon-neko.png";
 import spaceTiles from "./assets/themes/space-tiles.png";
 import spaceNeko from "./assets/themes/space-neko.png";
+import { createOmarchyTheme, inGameVibes } from "./vibes.js";
 
 const TILE_COLS = 4;
 const TILE_ROWS = 2;
@@ -124,8 +125,19 @@ function customThemes() {
   }));
 }
 
+// In Game Vibes the Omarchy theme, drawn from the desktop's palette, comes
+// first; elsewhere it does not exist.
+let omarchyTheme = null;
+function vibesThemes() {
+  if (!inGameVibes) {
+    return [];
+  }
+  omarchyTheme ||= createOmarchyTheme(t("themes.omarchy"), classicNeko);
+  return [omarchyTheme];
+}
+
 export function allThemes() {
-  return [...BUILTIN_THEMES, ...customThemes()];
+  return [...vibesThemes(), ...BUILTIN_THEMES, ...customThemes()];
 }
 
 export function getTheme(id) {

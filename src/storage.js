@@ -2,6 +2,8 @@
  * Persistence in localStorage (with in-memory fallback): settings, progress,
  * play sessions, records, custom levels and custom themes.
  */
+import { OMARCHY_THEME_ID, inGameVibes } from "./vibes.js";
+
 const STORAGE_PREFIX = "sokoban:";
 
 function probeLocalStorage() {
@@ -153,14 +155,44 @@ const DEFAULT_SETTINGS = {
 };
 
 export function loadSettings() {
-  return {
+  const settings = {
     ...DEFAULT_SETTINGS,
     ...storage.get("settings", {}),
   };
+  if (inGameVibes) {
+    // Game Vibes keeps a theme choice of its own (the Omarchy theme unless the
+    // player picks another there), so it never changes the web or offline one.
+    settings.themeId = settings.vibesThemeId ?? OMARCHY_THEME_ID;
+  }
+  return settings;
 }
 
 export function saveSettings(settings) {
+  if (inGameVibes) {
+    const stored = storage.get("settings", {});
+    storage.set("settings", {
+      ...settings,
+      themeId: stored.themeId ?? DEFAULT_SETTINGS.themeId,
+      vibesThemeId: settings.themeId,
+    });
+    return;
+  }
   storage.set("settings", settings);
+}
+
+const VIBES_GAME_KEY = "vibes:game";
+
+/** The game in progress in Game Vibes, saved on every move, or null. */
+export function getVibesGame() {
+  return storage.get(VIBES_GAME_KEY, null);
+}
+
+export function saveVibesGame(game) {
+  storage.set(VIBES_GAME_KEY, game);
+}
+
+export function clearVibesGame() {
+  storage.remove(VIBES_GAME_KEY);
 }
 
 export function getProgress() {
