@@ -6,6 +6,8 @@ Yet another Sokoban, this time with **Neko** pushing the boxes.
 
 **Play it now:** [claudiodrews.github.io/nekoban](https://claudiodrews.github.io/nekoban/)
 
+**On Omarchy:** add it to Game Vibes with `omarchy games vibes install https://github.com/ClaudioDrews/omarchy-nekoban-game` ([more below](#play-it-on-omarchy)).
+
 <p align="center">
   <img src="screenshots/desktop.png" alt="Nekoban on a desktop: the board on the left, stats and labeled actions with their keys on the right" width="640">
 </p>
@@ -20,9 +22,31 @@ Nekoban is the Sokoban you know: push every box onto a target, and you can never
 ## How to play
 
 - **Online:** open [claudiodrews.github.io/nekoban](https://claudiodrews.github.io/nekoban/). Served over HTTPS, it can be added to a phone's home screen.
+- **On Omarchy:** install it in Game Vibes, where it follows your desktop theme. See [Play it on Omarchy](#play-it-on-omarchy).
 - **Offline:** download [`docs/nekoban-offline.html`](docs/nekoban-offline.html) (~5 MB) and double-click it. It is a single file with every level inside: it works without internet or a server, and you can copy or send it on its own. It is also on the site, at `/nekoban-offline.html`.
 
 It works in current browsers (the catalog is unpacked with `DecompressionStream`).
+
+## Play it on Omarchy
+
+On [Omarchy](https://omarchy.org), Nekoban is a **Game Vibes** game, next to the others in the app launcher (`Super` + `Space`). Open the Omarchy menu, go to **Install › Gaming › Game Vibes** and paste `https://github.com/ClaudioDrews/omarchy-nekoban-game`. You can also install it from a terminal:
+
+```bash
+omarchy games vibes install https://github.com/ClaudioDrews/omarchy-nekoban-game
+```
+
+<p align="center">
+  <img src="screenshots/omarchy-gamevibes.png" alt="Nekoban in the Game Vibes list, with its icon of Neko peeking over a crate" width="640">
+</p>
+<p align="center">
+  <img src="screenshots/omarchy-level-dark.png" alt="A level in the Tokyo Night theme" width="400">
+  &nbsp;
+  <img src="screenshots/omarchy-level-light.png" alt="The same level in the Catppuccin Latte theme" width="400">
+</p>
+
+In Game Vibes, Nekoban takes its colours from your Omarchy theme, dark or light, and has a board theme drawn from it. `Esc` on the title screen or the home menu, or `Q` on the pause screen, takes you back to the Game Vibes list, and `M` mutes. A level you leave halfway reopens where you left it. `omarchy games vibes update` keeps it up to date, and `omarchy games vibes remove nekoban` removes it.
+
+The game is installed from [ClaudioDrews/omarchy-nekoban-game](https://github.com/ClaudioDrews/omarchy-nekoban-game). That repository holds only the built game and its icon, made from this one.
 
 ## Features
 
@@ -98,7 +122,7 @@ npm run build           # the offline page the Game Vibes version is made from
 npm run install:vibes   # writes vibes/index.html and vibes/icon.svg, and copies them to ~/Games/vibes/nekoban/
 ```
 
-`npm run build:vibes` writes `vibes/` without installing. Opened by Game Vibes (`index.html#palette=…`), the game follows the desktop's colours with an Omarchy theme, `Esc` on the title screen or the home menu goes back to the Game Vibes list, `Q` on the pause screen goes back mid-level, `M` mutes, and the level in progress is saved on every move and reopened where it was left. Opened any other way, the page behaves like the offline version.
+`npm run build:vibes` writes `vibes/` without installing, and `npm run release:vibes` copies the build into `../omarchy-nekoban-game`, a clone of the repository that Omarchy users install from. Opened by Game Vibes (`index.html#palette=…`), the game follows the desktop's colours with an Omarchy theme, `Esc` on the title screen or the home menu goes back to the Game Vibes list, `Q` on the pause screen goes back mid-level, `M` mutes, and the level in progress is saved on every move and reopened where it was left. Opened any other way, the page behaves like the offline version.
 
 The code in `src/` was rebuilt from the build of the published version. The level catalog (`public/catalog/`) is ready-made data: the scripts that generated it are not in this repository. Interface strings live in `src/i18n/` (one JSON file per language); the prompts sent to AI models stay in English in `src/ai/prompts.js`.
 

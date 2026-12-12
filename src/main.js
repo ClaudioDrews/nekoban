@@ -17,7 +17,9 @@ applyPalette();
 document.documentElement.lang = locale;
 document.querySelector('meta[name="description"]')?.setAttribute("content", t("meta.description"));
 
-if (location.protocol === "https:" || location.protocol === "http:") {
+// The web app's manifest, for installing the web version. A page opened by
+// Game Vibes is served from the game's own folder, which has none.
+if (!inGameVibes && (location.protocol === "https:" || location.protocol === "http:")) {
   const manifest = document.createElement("link");
   manifest.rel = "manifest";
   manifest.href = "./manifest.webmanifest";

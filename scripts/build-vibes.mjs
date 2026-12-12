@@ -8,10 +8,11 @@
  * opens from disk with nothing fetched; the Game Vibes behaviour in it
  * switches on only when Game Vibes opens it with #palette=. This script gives
  * it the title and description Game Vibes shows in its list, writes it with
- * the icon to vibes/, and with --install copies both to
- * ~/Games/vibes/nekoban/.
+ * the icon to vibes/. --install copies both to ~/Games/vibes/nekoban/, and
+ * --out <dir> to another folder, such as the omarchy-nekoban-game repository
+ * that Omarchy users install the game from.
  *
- *   node scripts/build-vibes.mjs [--install]
+ *   node scripts/build-vibes.mjs [--install] [--out <dir>]
  *
  * Run `npm run build` (or build:offline) first.
  */
@@ -52,6 +53,20 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "index.html"), html);
 copyFileSync(iconSource, join(outDir, "icon.svg"));
 console.log(`vibes/index.html (${(html.length / 1024 / 1024).toFixed(1)} MB) and vibes/icon.svg`);
+
+const outIndex = process.argv.indexOf("--out");
+if (outIndex >= 0) {
+  const dir = process.argv[outIndex + 1];
+  if (!dir) {
+    console.error("--out needs a folder.");
+    process.exit(1);
+  }
+  const target = resolve(dir);
+  mkdirSync(target, { recursive: true });
+  copyFileSync(join(outDir, "index.html"), join(target, "index.html"));
+  copyFileSync(join(outDir, "icon.svg"), join(target, "icon.svg"));
+  console.log(`Copied to ${target}`);
+}
 
 if (process.argv.includes("--install")) {
   const target = join(homedir(), "Games", "vibes", NAME);

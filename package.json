@@ -13,6 +13,7 @@
     "build:offline": "node scripts/build-offline.mjs",
     "build:vibes": "node scripts/build-vibes.mjs",
     "install:vibes": "node scripts/build-vibes.mjs --install",
+    "release:vibes": "node scripts/build-vibes.mjs --out ../omarchy-nekoban-game",
     "preview": "vite preview"
   },
   "devDependencies": {
